@@ -1,4 +1,4 @@
-"""brain purge (0.20.0): a planted string is found nowhere brain-core controls after a purge, a
+"""brain purge (0.19.0): a planted string is found nowhere brain-core controls after a purge, a
 dry run changes nothing, the backup and the remaining holders are named."""
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def test_a_purged_fact_is_found_nowhere_brain_core_controls(tmp_path: Path) -> N
         agent.brain_remember("The north depot opens at eight", "fact")
         rid = agent.brain_recall("courier code north depot", fmt="detailed")["results"][0]["id"]
         dry = purge(agent, rid)
-        assert dry["found"]["vault_lines"] == 1 and dry["found"]["index_rows"] >= 1
+        assert dry["found"]["own_line"] == 1 and dry["found"]["index_rows"] >= 1
         assert _holders(tmp_path), "the plant is on disk before"
         out = purge(agent, rid, apply=True)
         assert not any(out["left"].values()), out["left"]
@@ -66,3 +66,34 @@ def test_only_fact_and_pattern_lines_are_purged(tmp_path: Path) -> None:
         rid = agent.brain_recall("deploy key", fmt="detailed")["results"][0]["id"]
     out = runner.invoke(app, ["purge", rid[:12], "--path", str(tmp_path), "--apply"])
     assert out.exit_code == 1 and "brain retire" in out.output
+
+
+def test_purge_takes_only_its_own_line_and_names_a_line_that_quotes_it(tmp_path: Path) -> None:
+    with _agent(tmp_path) as agent:
+        agent.brain_remember("The dentist of the team is Dr Lee in Mitte", "fact")
+        agent.brain_remember(
+            "The dentist of the team is Dr Lee in Mitte since 2024, on Tuesdays", "fact"
+        )
+        agent.brain_remember("The north depot gate code is 4471 for the night shift", "fact")
+        agent.brain_remember("The north depot gate code is 4472 for the night shift", "fact")
+        res = agent.brain_recall("dentist of the team", fmt="detailed")["results"]
+        short = next(
+            r["id"] for r in res if r["text"] == "The dentist of the team is Dr Lee in Mitte"
+        )
+        purge(agent, short, apply=True)
+        res = agent.brain_recall("gate code north depot", fmt="detailed")["results"]
+        old = next(
+            r["id"] for r in res if r["text"].startswith("The north depot gate code is 4471")
+        )
+        out = purge(agent, old, apply=True)
+    facts = (tmp_path / "vault" / "facts.md").read_text()
+    assert "since 2024, on Tuesdays" in facts, "a longer fact that holds the text was deleted"
+    assert "4472" in facts, "the current value's banner line was deleted"
+    assert out["quoted_by"], "the banner that quotes the old value is named"
+
+
+def test_valid_always_takes_no_until(tmp_path: Path) -> None:
+    import pytest
+
+    with _agent(tmp_path) as agent, pytest.raises(ValueError, match="always takes no until"):
+        agent.brain_remember("The VPN gateway is vpn1", "fact", valid="always", until="2026-06-01")

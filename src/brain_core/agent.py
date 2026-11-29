@@ -90,7 +90,7 @@ class Agent:
         self._judged: dict[tuple[str, str], dict[str, Any]] = {}
         self.last_stages: dict[str, float] = {}  # ms per stage of the last brain_recall
         # the last miss of this server (query, when, session): a recall soon after it in the same
-        # session that answers is what the miss was looking for, a repair to propose (0.20.0)
+        # session that answers is what the miss was looking for, a repair to propose (0.19.0)
         self._last_miss: tuple[str, float, str | None] | None = None
 
     # ── construction ─────────────────────────────────────────────────────────
@@ -302,6 +302,7 @@ class Agent:
                 self.log_event(
                     "recall_miss", {"query": redact(query)[:200], "scope": scope, **miss}
                 )
+                self._last_miss = (query, time.monotonic(), self.current_session)
             # the judge is right about what it read; the miss is usually the search's, so the
             # verdict is reported as what was read and never as an order to deny
             out["not_in_memory"] = (
@@ -337,13 +338,14 @@ class Agent:
         """A recall that answers within REPAIR_WINDOW of a miss in the same session: the miss
         and the record that answered are proposed as a search key (brain daily stages it in the
         inbox). Nothing is taught by code: a person or the agent confirms it."""
-        last, self._last_miss = self._last_miss, None
-        if last is None or not out.get("results"):
-            return
+        last = self._last_miss
+        if last is None or not out.get("results") or out.get("judged") == "partial":
+            return  # a partial answer is no repair, and the miss waits for the next one
         missed, at, session = last
+        self._last_miss = None
         if session != self.current_session or time.monotonic() - at > REPAIR_WINDOW:
             return
-        if missed.strip().lower() == query.strip().lower() or out.get("judged") == "partial":
+        if missed.strip().lower() == query.strip().lower():
             return
         top = out["results"][0]
         self.log_event(

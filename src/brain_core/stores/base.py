@@ -17,7 +17,7 @@ Kind = Literal[
     "raw",
     "relation",
     "entity",  # an entity note in vault/entities/ (M2)
-    "episode",  # a piece of work and how it ended: objective, outcome, who judged it (0.20.0)
+    "episode",  # a piece of work and how it ended: objective, outcome, who judged it (0.19.0)
     "knowledge",
     "transcript",  # read-only: indexed from Claude Code session files, never written
 ]

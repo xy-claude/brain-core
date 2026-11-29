@@ -431,7 +431,7 @@ def brain_recall(
     unsure = (
         not ordered or bool(q_tok and best < _MISS_BELOW) or (vec_lead is not None and not agree)
     )
-    # what a person took out of plain recall (0.20.0): a relation whose every claim was rejected
+    # what a person took out of plain recall (0.19.0): a relation whose every claim was rejected
     # or retracted in claim_reviews.md, a record retired with `brain retire`. Left out before
     # any model reads the list; `hidden=True` (brain recall --hidden) shows them
     left_out = sum(1 for r, _s, _sc in hits.values() if r.id[:16] in gone)
@@ -471,6 +471,8 @@ def brain_recall(
         ordered = _current(ordered, replaced, index, found_by, in_scope)  # for the judge too
         if earlier:
             ordered = _current(ordered, earlier, index, found_by, in_scope, "as_of")
+        if gone:  # a replacement pulled back in from the index may be one a person retired
+            ordered = [h for h in ordered if h[0].id[:16] not in gone]
     total = len(ordered)
     paths = graph_info.pop("paths", {})
     results = [
@@ -579,7 +581,10 @@ def _hidden(stores: Sequence[Store]) -> set[str]:
         with contextlib.suppress(Exception):  # a claims table that cannot be read hides nothing
             claims.settle()  # a review line read by this search's sync counts at once
             for row in claims.db.fetchall(
+                # relations.md lines only: a decision or note whose derived claim was rejected
+                # still says what it said
                 "SELECT ce.record_id FROM claim_evidence ce JOIN claims c ON c.id = ce.claim_id "
+                "WHERE ce.source_id = 'vault:relations.md' "
                 "GROUP BY ce.record_id HAVING SUM(c.lifecycle <> 'rejected') = 0"
             ):
                 out.add(str(row[0])[:16])
@@ -587,7 +592,7 @@ def _hidden(stores: Sequence[Store]) -> set[str]:
 
 
 def _provenance(stores: Sequence[Store], page: list[Hit], results: list[dict[str, Any]]) -> None:
-    """Who asserted a result, on what ground, and when it held, from record_meta.md (0.20.0):
+    """Who asserted a result, on what ground, and when it held, from record_meta.md (0.19.0):
     said beside the text, so a reader can tell a stated fact from an inference."""
     vault = next((s for s in stores if s.name == "vault" and hasattr(s, "meta")), None)
     if vault is None or not page:

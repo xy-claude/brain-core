@@ -1,4 +1,4 @@
-"""What a person takes out of plain recall (0.20.0): a relation whose claims were rejected, a
+"""What a person takes out of plain recall (0.19.0): a relation whose claims were rejected, a
 record retired with `brain retire` (reversible), and the reply says how many were left out."""
 
 from __future__ import annotations

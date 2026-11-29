@@ -27,6 +27,7 @@ CONTEXTS: dict[Kind, str] = {
     "relation": "system-architecture",
     "entity": "system-architecture",
     "knowledge": "knowledge-distillation",
+    "episode": "session-episode",
 }
 
 

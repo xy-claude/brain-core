@@ -1127,6 +1127,10 @@ def _record_id(agent: Agent, prefix: str) -> str:
     rows = agent.db.fetchall(
         "SELECT DISTINCT rid FROM records_fts WHERE rid LIKE ?", (prefix + "%",)
     )
+    if not rows:  # a relation line is not in the record index: its file is read instead
+        vault = next((s for s in agent.stores if isinstance(s, VaultStore)), None)
+        held = vault.read("relation", None, 10**6) if vault is not None else []
+        rows = [(r.id,) for r in held if r.id.startswith(prefix)]  # type: ignore[misc]
     if len(rows) != 1:
         typer.echo(f"ERROR: {len(rows)} records have an id starting {prefix}", err=True)
         raise typer.Exit(code=1)

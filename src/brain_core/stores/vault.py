@@ -307,7 +307,7 @@ class VaultStore:
         fields = {
             k: " ".join(str(extra[k]).replace("|", "/").split())
             # valid / until: when it became and stopped being true, read by the claims tier;
-            # asserted_by / basis: who says so and on what ground (0.20.0)
+            # asserted_by / basis: who says so and on what ground (0.19.0)
             for k in (
                 "keys",
                 "learned",

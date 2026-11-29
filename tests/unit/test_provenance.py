@@ -1,4 +1,4 @@
-"""Dates and provenance on a write (0.20.0): valid / until reach the claims tier, so a relation
+"""Dates and provenance on a write (0.19.0): valid / until reach the claims tier, so a relation
 saved with them reads true inside its dates and false after; asserted_by / basis come back with
 the result; a bad value is refused before any store."""
 

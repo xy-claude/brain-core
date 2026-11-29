@@ -167,6 +167,13 @@ def brain_remember(
         # the way to say a line just written replaces another: the same text again, naming it
         if old := extra.get("supersedes", "").strip().lower():
             out.update(_supersede(ordered, match[0].id, old, when))
+        # so is the way to say when it stopped being true, or who says so: kept for the held line
+        said = {k: extra[k] for k in ("valid", "until", "asserted_by", "basis") if extra.get(k)}
+        if said:
+            for s in ordered:
+                if callable(note := getattr(s, "_note_meta", None)):
+                    note(match[0].id, when, said)
+                    out["provenance"] = said
         return out
     if match and verdict == "close":
         # a near line that differs by more than values and a negation may be a correction or
@@ -368,6 +375,9 @@ def _check_provenance(extra: dict[str, str]) -> None:
             extra[k] = days[k].isoformat()
     if "valid" in days and "until" in days and days["until"] <= days["valid"]:
         raise ValueError("until must be after valid; nothing was written")
+    if str(extra.get("valid", "")).strip() == "always" and str(extra.get("until", "")).strip():
+        # a timeless line has no end: the claims tier refuses the pair (model.py)
+        raise ValueError("valid: always takes no until; nothing was written")
     for k, allowed in (("asserted_by", ASSERTED_BY), ("basis", BASIS)):
         if (v := str(extra.get(k, "")).strip().lower()) and v not in allowed:
             raise ValueError(f"{k} is one of {', '.join(allowed)}, got {v!r}; nothing was written")

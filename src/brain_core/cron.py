@@ -71,7 +71,7 @@ def daily(agent: Agent, today: date | None = None, shadow: bool = False) -> dict
         _agenda(vault.root / "goals" / "mission_queue.md"),
         _hot_corrections(vault.root / "corrections.md", today),
         _failed_episodes(vault, today),
-        _repairs(agent, vault, today),
+        "" if shadow else _repairs(agent, vault, today),
         _correction_patterns(vault.root, today),
         _missions_watch(vault.root / "goals" / "mission_queue.md", today),
         _reinforce(vault.root / "decisions_log.md", today),
@@ -181,7 +181,7 @@ def _hot_corrections(path: Path, today: date) -> str:
 
 def _repairs(agent: Agent, vault: VaultStore, today: date) -> str:
     """Misses a later recall answered (`repair_candidate` events), proposed as search keys:
-    staged once in the inbox, listed in the brief until someone confirms them (0.20.0)."""
+    staged once in the inbox, listed in the brief until someone confirms them (0.19.0)."""
     seen: dict[tuple[str, str], str] = {}
     for e in agent.recent_events(event_type="repair_candidate", limit=200):
         q, src = str(e.payload.get("query", "")), str(e.payload.get("source", ""))
@@ -189,30 +189,47 @@ def _repairs(agent: Agent, vault: VaultStore, today: date) -> str:
             seen.setdefault((q, src), e.occurred_at.date().isoformat())
     if not seen:
         return ""
-    inbox = vault.root / agent.config.session.inbox
-    held = _read(inbox) if inbox.exists() else ""
-    new = [
-        f"- key proposal ({day}): the question {q!r} missed; {src} answered it next. Confirm "
-        f"with brain_remember(kind='key', text={q!r}, source={src!r}), or delete this line"
-        for (q, src), day in seen.items()
-        if f"{q!r} missed; {src}" not in held
-    ]
-    if new:
+    # staged once: a proposal someone deleted from the inbox does not come back
+    staged = {
+        (str(e.payload.get("query", "")), str(e.payload.get("source", "")))
+        for e in agent.recent_events(event_type="repair_staged", limit=1000)
+    }
+    fresh = [(q, src, day) for (q, src), day in seen.items() if (q, src) not in staged]
+    if fresh:
+        inbox = vault.root / agent.config.session.inbox
+        held = _read(inbox) if inbox.exists() else ""
+        lines = [
+            f"- key proposal ({day}): the question {q!r} missed; {src} answered it next. Confirm "
+            f"with brain_remember(kind='key', text={q!r}, source={src!r}), or delete this line"
+            for q, src, day in fresh
+        ]
         with inbox.open("a", encoding="utf-8") as f:
-            f.write(("" if held.endswith("\n") or not held else "\n") + "\n".join(new) + "\n")
+            f.write(("" if held.endswith("\n") or not held else "\n") + "\n".join(lines) + "\n")
+        for q, src, _day in fresh:
+            agent.log_event("repair_staged", {"query": q, "source": src})
+    # the ones still in the inbox: a line confirmed or deleted is no longer waiting
+    inbox = vault.root / agent.config.session.inbox
+    now = _read(inbox) if inbox.exists() else ""
+    waiting = sum(1 for q, src in seen if f"{q!r} missed; {src}" in now)
+    if not waiting:
+        return ""
     return (
-        f"## Miss repairs to confirm\n\n- {len(seen)} question(s) that missed were answered by a "
+        f"## Miss repairs to confirm\n\n- {waiting} question(s) that missed were answered by a "
         f"later recall: see {agent.config.session.inbox}\n"
     )
 
 
 def _failed_episodes(vault: VaultStore, today: date) -> str:
-    """Work of the last HOT_DAYS that failed or half failed, and who says so (0.20.0)."""
+    """Work of the last HOT_DAYS that failed or half failed, and who says so (0.19.0)."""
     path = vault.root / "episodes.md"
     if not path.exists():
         return ""
+    try:
+        held = vault._parse("episode", path)
+    except OSError:
+        return ""  # a file the disk cannot give now (iCloud) must not stop the daily run
     lines = []
-    for r in vault._parse("episode", path):
+    for r in held:
         outcome = r.extra.get("outcome", "").lower()
         if outcome in ("failure", "partial") and (today - r.date).days <= HOT_DAYS:
             why = r.extra.get("lesson") or r.extra.get("errors") or ""
