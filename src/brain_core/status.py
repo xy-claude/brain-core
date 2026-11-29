@@ -145,6 +145,8 @@ def brain_status(agent: Agent) -> dict[str, Any]:
             f"data/journal.db: {out['journal']['integrity']}; `brain journal restore` merges "
             "the newest backup"
         )
+    if stale := backup_stale(agent, out["journal"]):
+        attention.append(stale)
     if replaced := out["journal"].get("replaced"):
         attention.append(
             f"data/journal.db was replaced ({replaced}): the history from before it is not in "
@@ -222,6 +224,34 @@ def brain_status(agent: Agent) -> dict[str, Any]:
         )
         out["ok"] = False
     return out
+
+
+BACKUP_DAYS = 2  # a journal backup older than this, or none, is said under attention
+
+
+def backup_stale(agent: Agent, journal: dict[str, Any]) -> str:
+    """Why the journal's backups are behind, or "". The journal is the one store no rebuild
+    gives back, and its copies stopped for six days unseen once (2026-11-23 to 11-29)."""
+    from brain_core import cron  # local: cron imports this module
+
+    try:
+        newest = cron.newest_journal_backup(agent)
+    except OSError as e:
+        return f"journal backups not checked: {type(e).__name__}"
+    journal["backup"] = newest.isoformat() if newest else None
+    started = str(journal.get("started") or "")[:10]
+    try:
+        age = (date.today() - date.fromisoformat(started)).days
+    except ValueError:
+        age = 0
+    if age <= BACKUP_DAYS:
+        return ""  # a journal this young has had no night to be copied in
+    fix = "`brain cron install` schedules the daily copy, `brain journal backup` takes one now"
+    if newest is None:
+        return f"data/journal.db has never been backed up: {fix}"
+    if (days := (date.today() - newest).days) > BACKUP_DAYS:
+        return f"the newest backup of data/journal.db is {days} days old ({newest}): {fix}"
+    return ""
 
 
 def recall_misses(agent: Agent, days: int = 30) -> dict[str, Any]:

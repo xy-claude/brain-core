@@ -61,7 +61,8 @@ class HindsightStore:
         for item in res.get("results", []) if isinstance(res, dict) else []:
             tags = item.get("tags") or []
             k = next((t.split(":", 1)[1] for t in tags if t.startswith("type:")), kind)
-            when = _date_of(item.get("occurred_start") or item.get("mentioned_at"))
+            stamp = item.get("occurred_start") or item.get("mentioned_at")
+            when = _date_of(stamp)
             out.append(
                 Record(
                     item.get("id", record_id(item.get("text", ""))),
@@ -72,6 +73,8 @@ class HindsightStore:
                     f"hindsight://{self.bank}/{item.get('id', '')}",
                     0,
                     {"context": item.get("context") or "", "fact_type": item.get("fact_type", "")},
+                    # no date of its own: shown with none, never as written today (0.18.3)
+                    undated=not _has_date(stamp),
                 )
             )
         return out[:limit]
@@ -179,6 +182,14 @@ class HindsightStore:
             raise RuntimeError(f"{method}: {msg['error']}")
         result: dict[str, Any] = msg.get("result", {})
         return result
+
+
+def _has_date(value: str | None) -> bool:
+    try:
+        date.fromisoformat((value or "")[:10])
+    except ValueError:
+        return False
+    return True
 
 
 def _date_of(value: str | None) -> date:

@@ -22,8 +22,67 @@ from brain_core.stores.graph import relation_text, split_relation, unsafe_relati
 from brain_core.stores.vault import redact, refuses_write
 
 ORDER = ("vault", "sqlite", "hindsight", "graph")
-DUPLICATE = 0.8  # Jaccard at or above: same fact, skip
-CONTRADICTION = 0.5  # Jaccard at or above with different numbers: new value for an old fact
+DUPLICATE = 0.8  # Jaccard at or above: a near-identical line
+CONTRADICTION = 0.5  # Jaccard at or above: close enough to be the same fact restated
+# Words whose change flips a statement rather than naming another thing: a line that differs
+# from a held one only by these and by values is a correction of it ("does not use" → "does
+# use"). Tokens as recall's tokens() makes them: no apostrophe, and "always" also as "alway"
+_POLARITY = frozenset(
+    [
+        "not",
+        "no",
+        "nor",
+        "never",
+        "always",
+        "alway",
+        "none",
+        "nothing",
+        "nobody",
+        "neither",
+        "cannot",
+        "cant",
+        "dont",
+        "doesnt",
+        "didnt",
+        "isnt",
+        "arent",
+        "wasnt",
+        "werent",
+        "wont",
+        "wouldnt",
+        "shouldnt",
+        "couldnt",
+        "hasnt",
+        "havent",
+        "hadnt",
+    ]
+)
+# a weekday or a month is a value, as a number is ("standup moved from Tuesday to Thursday").
+# "may" is left out: it is a verb far more often than the month
+_CALENDAR = frozenset(
+    [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "january",
+        "february",
+        "march",
+        "april",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ]
+)
+# a negation brings its auxiliary along ("uses" → "does not use"): the auxiliary says nothing
+_AUXILIARY = frozenset(["do", "does", "doe", "did"])
 _NUM = re.compile(r"\d[\d.,:/-]*")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TITLE = re.compile(r"^\*\*[^*]+\*\* — ")  # as VaultStore writes a titled pattern
@@ -82,16 +141,26 @@ def brain_remember(
 
     match = _closest(ordered, kind, text) if kind in ("fact", "pattern") else None
     out: dict[str, Any] = {"kind": kind, "text": text, "layers": {}}
-    # a changed number on a near-identical line is a new value, never a duplicate; so is a
-    # near-identical line with a word the old one lacks ("always" → "never")
-    changed = match is not None and (
-        (match[1] >= CONTRADICTION and _numbers(core(match[0].text, kind)) != _numbers(text))
-        or (match[1] >= DUPLICATE and not tokens(text) <= tokens(core(match[0].text, kind)))
-    )
-    if match and match[1] >= DUPLICATE and not changed and not force:
+    verdict = _verdict(text, match[0], match[1], kind) if match else None
+    if match and verdict == "same" and not force:
         out.update(id=match[0].id, status="duplicate", duplicate_of=_brief(match[0]))
+        # the way to say a line just written replaces another: the same text again, naming it
+        if old := extra.get("supersedes", "").strip():
+            for s in ordered:
+                if callable(sup := getattr(s, "supersede", None)):
+                    sup(match[0].id, old, when)
+            out["supersedes"] = old[:16]
         return out
-    if match and changed:
+    if match and verdict == "close":
+        # a near line that differs by more than values and a negation may be a correction or
+        # another thing said alike (port 5432 of one system, 5433 of another): the line is
+        # written either way, and the agent says which
+        out["possible_change"] = {
+            **_brief(match[0]),
+            "note": "a close line is held. If the new one replaces it, save the same text "
+            f"again with extra={{'supersedes': '{match[0].id[:16]}'}}; if both hold, do nothing",
+        }
+    if match and verdict == "change":
         out["contradiction"] = _brief(match[0])
         # the start of the old line is enough for recall to know it, and a fact that changes
         # often does not grow by its whole history each time
@@ -229,6 +298,30 @@ def _closest(stores: Sequence[Store], kind: Kind, text: str) -> tuple[Record, fl
             if best is None or j > best[1]:
                 best = (r, j)
     return best
+
+
+def _verdict(text: str, old: Record, j: float, kind: Kind) -> str | None:
+    """How a save stands to the closest held line: `same` (the same words: a duplicate),
+    `change` (differs only by values and negations: a new value of it, under a banner),
+    `close` (near, but it may be another thing: written, and said), or None."""
+    held = core(old.text, kind)
+    new, was = tokens(text), tokens(held)
+    if new == was and _numbers(text) == _numbers(held):
+        return "same"
+    both = new & was
+    words = {
+        t
+        for t in new ^ was
+        if not any(c.isdigit() for c in t)
+        and t not in _CALENDAR
+        and t not in _AUXILIARY
+        and not (t.endswith("s") and t[:-1] in both)  # "uses" beside a held "use"
+    }
+    if j >= CONTRADICTION and words <= _POLARITY:
+        return "change"
+    if j >= DUPLICATE or (j >= CONTRADICTION and _numbers(text) != _numbers(held)):
+        return "close"
+    return None
 
 
 def core(text: str, kind: Kind = "fact") -> str:

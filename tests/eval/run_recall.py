@@ -29,13 +29,19 @@ HERE = Path(__file__).parent
 TYPES = ("single-hop", "multi-hop", "update", "abstention", "temporal")
 
 
-def judge(task: dict[str, Any], results: list[dict[str, Any]]) -> int | None:
+def judge(
+    task: dict[str, Any], results: list[dict[str, Any]], reply: dict[str, Any] | None = None
+) -> int | None:
     """Rank of the hit (1-based) or None."""
     kind = task.get("type", "single-hop")
     texts = [r["text"].lower() for r in results]
     expect = [e.lower() for e in task.get("expect", [])]
     if kind == "abstention":
-        return 1 if not results else None
+        # what the agent is told: with vectors recall always returns its nearest records, so
+        # an empty list is a state production never reaches; the miss flag is the answer
+        said = reply or {}
+        flagged = "weak_match" in said or said.get("judged") == "not_in_memory"
+        return 1 if not results or flagged else None
     if kind == "temporal":
         return next(
             (
@@ -71,7 +77,7 @@ def run(
             t0 = time.perf_counter()
             for _ in range(runs):
                 out = agent.brain_recall(t["q"], scope=scope, fmt="detailed", limit=limit)
-                ranks.append(judge(t, out["results"]))
+                ranks.append(judge(t, out["results"], out))
             ms = (time.perf_counter() - t0) * 1000 / runs
             rows.append(
                 {

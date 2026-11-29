@@ -80,7 +80,9 @@ _STOP = frozenset(
     ]
 )
 # separators only inside a token: "commit." -> commit, "co-authored-by" and "127.0.0.1" stay whole
-_WORD = re.compile(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*")
+# letters of any script (0.18.3): ASCII only, a question in Greek, Cyrillic or with accents had no
+# words, so its miss flag was never raised
+_WORD = re.compile(r"[^\W_]+(?:[-_.][^\W_]+)*")
 # Joining two ranked lists: a record is worth 1/(c + its place) in each list it is on. Measured
 # 2026-11-14 on 255 dev questions with a gold record: 188 answered in the top ten at c=10, 181 at
 # c=60, 157 for keywords alone. A small c lets the head of either list lead, which is what keeps

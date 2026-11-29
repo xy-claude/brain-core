@@ -9,12 +9,14 @@ is LLM work and stays in the skill.
 from __future__ import annotations
 
 import html
+import ipaddress
 import json
 import re
 import shutil
 import subprocess
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date
 from pathlib import Path
@@ -66,12 +68,15 @@ def brain_distill(
         body = text
         meta["title"] = meta["title"] or source
     elif source.startswith(("http://", "https://")):
+        if (host := private_host(source)) and not agent.config.capture.private_urls:
+            raise ValueError(
+                f"{host} is a local or private address: brain_distill reads only public pages "
+                "(capture.private_urls: true in brain.yaml allows them); nothing was fetched"
+            )
         body, got, note = _capture_url(source)
         meta = {**got, **{k: v for k, v in meta.items() if v}}
     else:
-        path = Path(source).expanduser()
-        if not path.exists():
-            raise ValueError(f"no such file: {path}")
+        path = allowed_file(agent, vault, source)
         if path.suffix.lower() == ".pdf":
             body, note = _pdf_stub(vault, path.read_bytes(), path.stem)
         else:
@@ -109,6 +114,46 @@ def brain_distill(
             "capture it in the browser and pass text="
         )
     return out
+
+
+def allowed_file(agent: Agent, vault: VaultStore, source: str) -> Path:
+    """The local file `source` names, when capture may read it (`CaptureConfig`)."""
+    path = Path(source).expanduser()
+    if not path.exists():
+        raise ValueError(f"no such file: {path}")
+    real = path.resolve()
+    home = agent.config_path.parent if agent.config_path else Path.cwd()
+    roots = [home, vault.root, *(Path(a).expanduser() for a in agent.config.capture.allow)]
+    for root in roots:
+        top = root.resolve()
+        if real != top and top not in real.parents:
+            continue
+        # below an allowed folder, not above it: a workspace may itself sit in a hidden one
+        if hidden := [p for p in real.relative_to(top).parts if p.startswith(".")]:
+            raise ValueError(
+                f"{path}: {hidden[0]} is hidden, where credentials and settings live, so "
+                "brain_distill does not read it; pass the text you want kept with text="
+            )
+        return real
+    raise ValueError(
+        f"{path} is outside the workspace, the vault and capture.allow in brain.yaml: add its "
+        "folder to capture.allow, or pass the text with text=; nothing was read"
+    )
+
+
+def private_host(url: str) -> str:
+    """The host of `url` when it names this machine or a private network, else ""."""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        return host
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        # shortcut: a public name that resolves to a private address passes; resolving here
+        # would put DNS on every capture and in the tests. Resolve first if that case matters
+        return ""
+    bad = ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+    return host if bad or ip.is_unspecified or ip.is_multicast else ""
 
 
 # ── capture paths ─────────────────────────────────────────────────────────────

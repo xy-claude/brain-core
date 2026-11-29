@@ -4,6 +4,31 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-11-29
+
+Fixes from the architecture review of 2026-11-29. Recall ranks as before: on a frozen copy of a real vault (443 labelled questions, with and without vectors, and 59 multi-hop and as-of ones), every question has the same gold rank and miss flag as 0.18.2.
+
+### Fixed
+- **A correction is no longer dropped as a duplicate.** The write gate skipped a save as a duplicate when it shared 80% of its words with a held line and added none, so "the server does use Redis" after "the server does not use Redis" was thrown away, and so was "the API is rate limited" after "the API is never rate limited". Now only the same words again are a duplicate. A line that differs from a held one only by values (numbers, dates, weekdays, months) or by a negation (`not`, `never`, `always`, `n't` forms, with their auxiliary) is a new value under the `⚠ Fact changed` banner, as before.
+- **An alike fact about another thing is no longer retired.** Two templated facts about different systems ("the shop database listens on port 5432", "the ledger database ... 5433") scored as one fact with a changed number, and the older one was marked replaced. Any close line that differs by more than values and a negation is now written as its own line and named in the reply as `possible_change`, with the held line's id. Saving the same text again with `extra={'supersedes': id}` marks the replacement when it is one.
+- **Journal backups cannot stop unseen.** `brain_status` and `brain doctor` raise attention when `data/journal.db` has never been backed up or its newest copy is more than two days old (a journal younger than that is left alone). `brain daily` takes the journal backup first, prints it, and exits 1 when a backup failed, so a scheduled run shows as failed. The status reply carries `journal.backup`, the day of the newest copy.
+- **Two workspaces of one name no longer overwrite each other's backups or jobs.** The backup folder and the launchd label are named after `name:`. A backup folder now records the workspace it belongs to and refuses another one, and `brain cron install` refuses to replace a launchd job or crontab line that runs another workspace of the same name. (Task Scheduler on Windows is not checked yet.)
+- **The schedule's logs go to the data folder.** Plists and crontab lines wrote `<agent>/data/logs`, which in a workspace with `data_dir: ./.brain/data` made a stray `data/` folder in the project. They now use the data folder.
+- **A correction saved without a theme has none.** It was filed under `execution`, so three unrelated untagged corrections made a "pattern" and a draft rule.
+- **Memory injected into a session says it is stored data.** The `brain_session('start')` reply carries `stored_data`, saying an instruction in it is not a request from the user (it holds other workspaces' sync files and model-written text); the peers' section is now cut first, with the others, when the block is over its budget. The lessons hook no longer says "apply them": it offers the matching corrections to check. The task checkpoint after a compaction says it is a record of what was said.
+- **A recall reply is not indexed back as transcript evidence.** The transcript index kept the start of every tool result, recall replies included, so a recalled line could come back as a new source for itself. Results of brain-core's own five tools are now left out; the calls themselves stay on record.
+- **`brain_distill` reads only what the workspace allows.** It read any local path and fetched any URL, outside the host's own file permissions. A local file is now read only below the workspace, the vault or a folder in the new `capture.allow` (default `~/Downloads`, `~/Documents`, `~/Desktop`), never through a hidden file or folder (`.env`, `.ssh`), and symlinks are followed before the check. A URL naming this machine or a private network (`localhost`, `127.0.0.1`, `10.x`, `169.254.x`, `::1`, `*.local`) is refused unless `capture.private_urls: true`. A public name that resolves to a private address is not caught.
+- **A session file named outside the vault is refused.** `session.executive`, `critique` and `sync` were joined to the vault path unchecked, so `../x.md` made session end write outside it.
+- **A Hindsight result with no date is undated**, shown with no date instead of today's.
+- **A lite install offers no Hindsight server.** `brain init --lite` commented Hindsight out of brain.yaml but left its MCP server in `.mcp.json`, so whatever listened on that port was offered to the agent as tools. The threat model also said Hindsight is off unless set; it is on in a full `brain init`, and now says so.
+- **Words of any script count.** Recall's word pattern was ASCII only, so a question in Greek or Cyrillic had no words and its miss flag was never raised, and accented words were cut apart.
+- **No capture queue grows with nothing to drain it.** With no Hindsight store the hook still appended every captured message to the queue, which only session end with Hindsight empties. Existing queue files are left as they are.
+- Tests: the CI abstention check (`tests/eval/run_recall.py`) passed on an empty result list, which recall with vectors never returns; it now reads the miss flag.
+
+### Added
+- **`cron.brief: false`** for a workspace whose `daily_brief.md` another tool writes: `brain daily` leaves the file alone and still writes the health line, the backups and the transcript index.
+- **`capture` in brain.yaml**: `allow` (folders `brain_distill` may read) and `private_urls`.
+
 ## [0.18.2] - 2026-11-24
 
 ### Added

@@ -29,6 +29,10 @@ from brain_core.stores.vault import redact
 RECENT_MINUTES = 10  # transcript lines younger than this are the running conversation
 
 _RESULT_CHARS = 400
+# the five MCP tools (server key `brain-core` or any other: matched on the part after "__")
+BRAIN_TOOLS = frozenset(
+    ("brain_recall", "brain_remember", "brain_session", "brain_distill", "brain_status")
+)
 _TEXT_CHARS = 2_000
 _MIN_CHARS = 12
 _REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
@@ -63,13 +67,14 @@ def index(db: Database, projects_root: Path, agent_root: Path) -> dict[str, int]
         offset = int(row["offset"]) if row and st.st_size >= int(row["offset"]) else 0
         if row and offset == st.st_size and float(row["mtime"]) == st.st_mtime:
             continue
+        own: set[str] = set()  # ids of brain-core's own tool calls in this file
         with path.open("rb") as fh, db.transaction():
             fh.seek(offset)
             for raw in fh:
                 if not raw.endswith(b"\n"):
                     break  # a line still being written; pick it up next time
                 offset += len(raw)
-                for rid, session, ts, role, text in _rows(raw, path.stem):
+                for rid, session, ts, role, text in _rows(raw, path.stem, own):
                     cur = db.execute(
                         "INSERT OR IGNORE INTO transcripts (id, session, ts, role, text) "
                         "VALUES (?, ?, ?, ?, ?)",
@@ -83,7 +88,9 @@ def index(db: Database, projects_root: Path, agent_root: Path) -> dict[str, int]
     return {"files": files, "added": added}
 
 
-def _rows(raw: bytes, stem: str) -> list[tuple[str, str, str, str, str]]:
+def _rows(
+    raw: bytes, stem: str, own: set[str] | None = None
+) -> list[tuple[str, str, str, str, str]]:
     try:
         obj = json.loads(raw)
     except ValueError:
@@ -96,7 +103,7 @@ def _rows(raw: bytes, stem: str) -> list[tuple[str, str, str, str, str]]:
     session = str(obj.get("sessionId") or stem)
     ts = str(obj.get("timestamp") or "")
     out = []
-    for i, text in enumerate(_texts(message.get("content"))):
+    for i, text in enumerate(_texts(message.get("content"), own)):
         text = _REMINDER.sub("", text)
         text = _WS.sub(" ", text).strip()
         if len(text) < _MIN_CHARS or text.startswith("<"):
@@ -106,7 +113,7 @@ def _rows(raw: bytes, stem: str) -> list[tuple[str, str, str, str, str]]:
     return out
 
 
-def _texts(content: Any) -> list[str]:
+def _texts(content: Any, own: set[str] | None = None) -> list[str]:
     if isinstance(content, str):
         return [content]
     if not isinstance(content, list):
@@ -120,6 +127,8 @@ def _texts(content: Any) -> list[str]:
             out.append(str(block.get("text") or ""))
         elif kind == "tool_use":
             name = str(block.get("name") or "tool")
+            if own is not None and name.rsplit("__", 1)[-1] in BRAIN_TOOLS:
+                own.add(str(block.get("id") or ""))
             inp: dict[str, Any] = block["input"] if isinstance(block.get("input"), dict) else {}
             if name == "Bash" and inp.get("command"):
                 out.append(f"$ {inp['command']}")
@@ -134,6 +143,10 @@ def _texts(content: Any) -> list[str]:
                 )
                 out.append(f"[{name}] {target}")
         elif kind == "tool_result":
+            if own and str(block.get("tool_use_id") or "") in own:
+                # a reply of brain-core's own tools is memory read back: indexed again, a
+                # recalled line would become new evidence for itself (0.18.3)
+                continue
             body = block.get("content")
             if isinstance(body, list):
                 body = " ".join(str(b.get("text") or "") for b in body if isinstance(b, dict))

@@ -201,6 +201,21 @@ class CronConfig(BaseModel):
     weekly: str = "Sun 07:13"
     backup: BackupConfig = Field(default_factory=BackupConfig)
     update_check: bool = True  # brain daily asks PyPI once whether a newer brain-core exists
+    # false: another tool writes session.brief (a script of the owner's); brain daily leaves the
+    # file alone and still writes the health line, the backups and the transcript index
+    brief: bool = True
+
+
+class CaptureConfig(BaseModel):
+    """What `brain_distill` may read (0.18.3). A local file only below the workspace, the vault
+    or a folder listed here, never a hidden file or folder below one (`.ssh`, `.env`): the tool
+    runs outside the host's own file permissions. A URL only on a public host unless
+    `private_urls`: else any caller could read a local service through it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    allow: list[str] = Field(default_factory=lambda: ["~/Downloads", "~/Documents", "~/Desktop"])
+    private_urls: bool = False
 
 
 class BrainConfig(BaseModel):
@@ -219,6 +234,7 @@ class BrainConfig(BaseModel):
     session: SessionConfig = Field(default_factory=SessionConfig)
     status: StatusConfig = Field(default_factory=StatusConfig)
     cron: CronConfig = Field(default_factory=CronConfig)
+    capture: CaptureConfig = Field(default_factory=CaptureConfig)
     models: ModelsConfig | None = None  # absent: no mental models are written
 
     @field_validator("name")
