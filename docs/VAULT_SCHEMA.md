@@ -8,6 +8,7 @@ Root: the folder `stores.vault` names in `brain.yaml` (one folder per agent). Al
 |---|---|---|---|---|
 | `fact` | `facts.md` | `## <Domain>` (Title Case; created if missing) | `- <text> (YYYY-MM-DD)` | append |
 | `pattern` | `patterns.md` | `## <Domain>` | `- **<title>** — <text> (YYYY-MM-DD)` | append |
+| `episode` | `episodes.md` | top-level, newest first | `## YYYY-MM-DD — <title>` then `**Objective:** … / **Outcome:** success\|failure\|partial\|unknown / **Judged by:** user\|test\|tool\|agent / **Actions:** … / **Errors:** … / **Lesson:** … / **Evidence:** …` (since 0.19.0) | newest first |
 | `decision` | `decisions_log.md` | top-level, after the template block | `## YYYY-MM-DD — <title>` then `**Decision:** … / **Reason:** … / **Classification:** [reversible\|irreversible] × [low-risk\|high-risk] / **Confidence:** high\|medium\|low` | newest first |
 | `correction` | `corrections.md` | under `## Corrections` | `### [YYYY-MM-DD] <title>` then `- **Error:** / - **Correction:** / - **Implied rule:** / - **Theme:** / - **Promoted:**` | newest first |
 | `note` | `sessions/YYYY-MM-DD.md` | `## <Section>` from the HSAM list (What We Discussed, URLs & Links Shared, Decisions Made, Facts & Numbers, Ideas & Possibilities, Questions, Tools/Services/Products, Files & Resources, Mood & Context, Corrections & Feedback, Open loops) | `- <text>` | append |
