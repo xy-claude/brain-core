@@ -17,6 +17,7 @@ Kind = Literal[
     "raw",
     "relation",
     "entity",  # an entity note in vault/entities/ (M2)
+    "episode",  # a piece of work and how it ended: objective, outcome, who judged it (0.20.0)
     "knowledge",
     "transcript",  # read-only: indexed from Claude Code session files, never written
 ]
@@ -54,7 +55,7 @@ class Record:
 def full_text(r: Record) -> str:
     """Title plus every field a decision or correction carries in `extra`, in file order, so
     the rule a correction teaches can be found too. Other kinds are their own text."""
-    if r.kind not in ("decision", "correction"):
+    if r.kind not in ("decision", "correction", "episode"):
         return r.text
     # the title is already the text; `context` and `fact_type` are Hindsight's own labels
     body = " ".join(

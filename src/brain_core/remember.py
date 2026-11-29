@@ -132,6 +132,8 @@ def brain_remember(
     if any(refuses_write(str(v)) for v in (text, domain, source, mission or "", *extra.values())):
         raise ValueError("text looks like it contains a secret; nothing was written to any store")
     _check_provenance(extra)
+    if kind == "episode":
+        _check_episode(extra)
     when = when or date.today()
     ordered = sorted(stores, key=lambda s: ORDER.index(s.name) if s.name in ORDER else len(ORDER))
     if kind != "relation":
@@ -333,6 +335,19 @@ def _closest(stores: Sequence[Store], kind: Kind, text: str) -> tuple[Record, fl
 _ID = re.compile(r"[0-9a-f]{16,64}")
 ASSERTED_BY = ("user", "agent", "tool", "document")
 BASIS = ("observed", "stated", "inferred", "hypothesis")
+
+
+OUTCOMES = ("success", "failure", "partial", "unknown")
+JUDGES = ("user", "test", "tool", "agent")
+
+
+def _check_episode(extra: dict[str, str]) -> None:
+    """An episode says how it ended and who says so; checked before any store."""
+    for k, allowed, default in (("outcome", OUTCOMES, "unknown"), ("judged_by", JUDGES, "agent")):
+        v = str(extra.get(k, default)).strip().lower()
+        if v not in allowed:
+            raise ValueError(f"{k} is one of {', '.join(allowed)}, got {v!r}; nothing was written")
+        extra[k] = v
 
 
 def _check_provenance(extra: dict[str, str]) -> None:

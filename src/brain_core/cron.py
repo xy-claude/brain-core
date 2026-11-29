@@ -70,6 +70,8 @@ def daily(agent: Agent, today: date | None = None, shadow: bool = False) -> dict
         f"## Update available\n\n- {status['update']}\n" if status.get("update") else "",
         _agenda(vault.root / "goals" / "mission_queue.md"),
         _hot_corrections(vault.root / "corrections.md", today),
+        _failed_episodes(vault, today),
+        _repairs(agent, vault, today),
         _correction_patterns(vault.root, today),
         _missions_watch(vault.root / "goals" / "mission_queue.md", today),
         _reinforce(vault.root / "decisions_log.md", today),
@@ -175,6 +177,53 @@ def _hot_corrections(path: Path, today: date) -> str:
         + "\n"
         + ("\n### Promotion candidates\n\n" + "\n".join(promote) + "\n" if promote else "")
     )
+
+
+def _repairs(agent: Agent, vault: VaultStore, today: date) -> str:
+    """Misses a later recall answered (`repair_candidate` events), proposed as search keys:
+    staged once in the inbox, listed in the brief until someone confirms them (0.20.0)."""
+    seen: dict[tuple[str, str], str] = {}
+    for e in agent.recent_events(event_type="repair_candidate", limit=200):
+        q, src = str(e.payload.get("query", "")), str(e.payload.get("source", ""))
+        if q and src and (today - e.occurred_at.date()).days <= 30:
+            seen.setdefault((q, src), e.occurred_at.date().isoformat())
+    if not seen:
+        return ""
+    inbox = vault.root / agent.config.session.inbox
+    held = _read(inbox) if inbox.exists() else ""
+    new = [
+        f"- key proposal ({day}): the question {q!r} missed; {src} answered it next. Confirm "
+        f"with brain_remember(kind='key', text={q!r}, source={src!r}), or delete this line"
+        for (q, src), day in seen.items()
+        if f"{q!r} missed; {src}" not in held
+    ]
+    if new:
+        with inbox.open("a", encoding="utf-8") as f:
+            f.write(("" if held.endswith("\n") or not held else "\n") + "\n".join(new) + "\n")
+    return (
+        f"## Miss repairs to confirm\n\n- {len(seen)} question(s) that missed were answered by a "
+        f"later recall: see {agent.config.session.inbox}\n"
+    )
+
+
+def _failed_episodes(vault: VaultStore, today: date) -> str:
+    """Work of the last HOT_DAYS that failed or half failed, and who says so (0.20.0)."""
+    path = vault.root / "episodes.md"
+    if not path.exists():
+        return ""
+    lines = []
+    for r in vault._parse("episode", path):
+        outcome = r.extra.get("outcome", "").lower()
+        if outcome in ("failure", "partial") and (today - r.date).days <= HOT_DAYS:
+            why = r.extra.get("lesson") or r.extra.get("errors") or ""
+            judged = r.extra.get("judged by", "agent")
+            lines.append(
+                f"- [{r.date.isoformat()}] {r.text}: {outcome} (judged by {judged})"
+                + (f" — {why}" if why else "")
+            )
+    if not lines:
+        return ""
+    return "## Recent failures — before repeating the work\n\n" + "\n".join(lines[:8]) + "\n"
 
 
 def _lessons(path: Path) -> str:

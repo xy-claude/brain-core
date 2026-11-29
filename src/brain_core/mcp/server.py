@@ -32,7 +32,7 @@ from pydantic import Field
 from brain_core.agent import Agent
 
 _SESSION_PREFIX = "mcp-"
-_KINDS = "fact|pattern|decision|correction|note|raw|relation|entity"
+_KINDS = "fact|pattern|decision|correction|episode|note|raw|relation|entity"
 
 
 def build_server(agent: Agent) -> FastMCP:
@@ -182,7 +182,10 @@ def build_server(agent: Agent) -> FastMCP:
                 "confidence. correction: title, error, correction, rule, theme. relation: "
                 "subject, predicate, object (or text 'S —[p]→ O'). entity: name, "
                 "entity_type, aliases (comma-separated; a note in vault/entities/ with a "
-                "stable id). note: section. Any kind: valid (YYYY-MM-DD it became true, or "
+                "stable id). note: section. episode (a piece of work and how it ended; text = "
+                "the objective): title, outcome (success|failure|partial|unknown), judged_by "
+                "(user|test|tool|agent: who says so), actions, errors, lesson, evidence. Any "
+                "kind: valid (YYYY-MM-DD it became true, or "
                 "'always'), until (YYYY-MM-DD it stopped), asserted_by (user|agent|tool|"
                 "document), basis (observed|stated|inferred|hypothesis), supersedes (the id of "
                 "a line this one replaces). Give valid/until only when the date is known."

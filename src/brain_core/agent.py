@@ -70,6 +70,9 @@ _DEGRADED = {
 }
 
 
+REPAIR_WINDOW = 600.0  # seconds after a miss in which an answering recall is its repair
+
+
 class Agent:
     """The five brain_* operations over every configured store, plus the session journal."""
 
@@ -86,6 +89,9 @@ class Agent:
         # (question, scope) -> what the judge said on its first page, for the pages after it
         self._judged: dict[tuple[str, str], dict[str, Any]] = {}
         self.last_stages: dict[str, float] = {}  # ms per stage of the last brain_recall
+        # the last miss of this server (query, when, session): a recall soon after it in the same
+        # session that answers is what the miss was looking for, a repair to propose (0.20.0)
+        self._last_miss: tuple[str, float, str | None] | None = None
 
     # ── construction ─────────────────────────────────────────────────────────
 
@@ -316,13 +322,38 @@ class Agent:
         elif miss is not None and offset == 0:
             # a miss is an eval case waiting to be written; brain daily and brain_status list them
             self.log_event("recall_miss", {"query": redact(query)[:200], "scope": scope, **miss})
+            self._last_miss = (query, time.monotonic(), self.current_session)
             out["weak_match"] = (
                 "No record holds most of what was asked. The memory may use other words: "
                 "search again with synonyms or the name it would be filed under. When a retry "
                 "finds it, teach it: brain_remember(kind='key', text=<this question>, "
                 "source=<that result's source>). If no retry finds it, say it is not on record."
             )
+        if miss is None and offset == 0:
+            self._repair_candidate(query, out)
         return out
+
+    def _repair_candidate(self, query: str, out: dict[str, Any]) -> None:
+        """A recall that answers within REPAIR_WINDOW of a miss in the same session: the miss
+        and the record that answered are proposed as a search key (brain daily stages it in the
+        inbox). Nothing is taught by code: a person or the agent confirms it."""
+        last, self._last_miss = self._last_miss, None
+        if last is None or not out.get("results"):
+            return
+        missed, at, session = last
+        if session != self.current_session or time.monotonic() - at > REPAIR_WINDOW:
+            return
+        if missed.strip().lower() == query.strip().lower() or out.get("judged") == "partial":
+            return
+        top = out["results"][0]
+        self.log_event(
+            "repair_candidate",
+            {
+                "query": redact(missed)[:200],
+                "source": top.get("source", ""),
+                "id": top.get("id", ""),
+            },
+        )
 
     def _learn(self, missed: str, source: str) -> dict[str, Any]:
         """Miss repair: ``missed`` came back weak, a retry found the record at ``source``."""
