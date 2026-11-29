@@ -10,7 +10,7 @@ from brain_core import Agent
 from brain_core.capture import checkpoint
 from brain_core.lessons import render
 from brain_core.storage import Database, migrate
-from brain_core.stores.transcripts import index
+from brain_core.stores.transcripts import index, project_dir
 
 
 def test_the_start_block_says_it_is_stored_data(tmp_path: Path) -> None:
@@ -38,7 +38,7 @@ def test_the_compaction_checkpoint_says_it_is_a_record(tmp_path: Path) -> None:
 def test_replies_of_brain_tools_are_not_indexed_back(tmp_path: Path) -> None:
     root, cwd = tmp_path / "projects", tmp_path / "ws"
     cwd.mkdir()
-    folder = root / str(cwd.resolve()).replace("/", "-").replace("_", "-").replace(".", "-")
+    folder = project_dir(root, cwd)  # Claude Code's folder name for it, on any platform
     folder.mkdir(parents=True)
     lines = [
         {"type": "assistant", "uuid": "a1", "sessionId": "s", "timestamp": "t", "message": {
