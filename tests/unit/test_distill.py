@@ -53,7 +53,7 @@ def test_web_capture_uses_defuddle_then_stdlib(
         + "word " * 250
         + "</p><script>x()</script></body></html>"
     )
-    monkeypatch.setattr(d, "_http", lambda url, timeout=30: html)
+    monkeypatch.setattr(d, "_http", lambda url, **k: html)
     with make(tmp_path) as a:
         out = a.brain_distill("https://example.com/post")
         assert out["status"] == "written"

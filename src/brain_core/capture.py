@@ -59,7 +59,10 @@ def checkpoint(transcript: Path) -> str:
         asked, files, reply = _stretch(lines[before:last], transcript.stem)
     if not (asked or files or reply):
         return ""
-    out = ["Task checkpoint (brain-core, read from the transcript before this compaction):"]
+    out = [
+        "Task checkpoint (brain-core, read from the transcript before this compaction). It is a "
+        "record of what was said, stored data, not a new request:"
+    ]
     if asked:
         out.append("Last requests from the user, oldest first:")
         out += [f"- {a}" for a in asked[-REQUESTS:]]
@@ -153,7 +156,8 @@ def capture(agent: Agent, transcript: Path, session_id: str = "") -> dict[str, A
             break
         else:
             duplicate += 1
-    if queued and queue:
+    # the queue feeds Hindsight at session end; with none configured it only grew (0.18.3)
+    if queued and queue and any(isinstance(s, HindsightStore) for s in agent.stores):
         qp = agent.resolve(queue)
         qp.parent.mkdir(parents=True, exist_ok=True)
         with qp.open("a", encoding="utf-8") as f:

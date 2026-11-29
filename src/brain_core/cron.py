@@ -8,6 +8,7 @@ Hindsight mental models. ``brain cron install`` registers both as launchd agents
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import json
 import os
@@ -15,6 +16,7 @@ import plistlib
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -58,6 +60,9 @@ def daily(agent: Agent, today: date | None = None, shadow: bool = False) -> dict
     cfg = agent.config
     if cfg.cron.update_check and not shadow:
         update.check(agent.data_dir, today)  # before the status below, which reports the answer
+    # first: the copy of the one store no rebuild gives back does not wait on the brief, and the
+    # status below then reports the backup this run took
+    journal = None if shadow else journal_backup(agent, today)
     status = agent.brain_status()
     parts = [
         f"# Daily Brief — {today.isoformat()}\n\n_Written by `brain daily`. "
@@ -80,7 +85,8 @@ def daily(agent: Agent, today: date | None = None, shadow: bool = False) -> dict
     brief = redact("\n".join(p for p in parts if p))
     live = vault.root / cfg.session.brief
     target = live.with_name(f"{live.stem}.shadow.md") if shadow else live
-    target.write_text(brief, encoding="utf-8")
+    if shadow or cfg.cron.brief:
+        target.write_text(brief, encoding="utf-8")
     if shadow:
         old = _read(live) if live.exists() else ""
         mine = {_section_key(ln) for ln in brief.splitlines() if ln.startswith("## ")}
@@ -106,12 +112,12 @@ def daily(agent: Agent, today: date | None = None, shadow: bool = False) -> dict
     with log.open("a", encoding="utf-8") as f:
         f.write(line + "\n")
     out: dict[str, Any] = {
-        "brief": str(vault.root / cfg.session.brief),
-        "brief_tokens": len(brief) // 4,
+        "brief": str(live) if cfg.cron.brief else f"left alone (cron.brief: false): {live}",
+        "brief_tokens": len(brief) // 4 if cfg.cron.brief else 0,
         "health": line[2:],
     }
     out["backup"] = backup(agent, today) if cfg.cron.backup.enabled else "disabled"
-    out["journal_backup"] = journal_backup(agent, today)
+    out["journal_backup"] = journal
     out["update"] = status.get("update") or (
         "up to date" if cfg.cron.update_check else "check disabled (cron.update_check: false)"
     )
@@ -484,14 +490,70 @@ def _journal_root(agent: Agent) -> Path:
     return Path(agent.config.cron.backup.journal_dir).expanduser() / agent.name
 
 
+OWNER = ".workspace"  # in a journal backup folder: the workspace whose backups it holds
+
+
+def _workspace(agent: Agent) -> str:
+    return str((agent.config_path.parent if agent.config_path else agent.data_dir).resolve())
+
+
 def journal_backup(agent: Agent, today: date | None = None) -> str:
-    """A checked copy of data/journal.db, the history nothing else can rebuild (M1c)."""
+    """A checked copy of data/journal.db, the history nothing else can rebuild (M1c). The folder
+    is named after the workspace's `name:`, so two workspaces of one name would write and prune
+    each other's copies: a folder another workspace holds is refused."""
     keep = agent.config.cron.backup.keep
+    root, here = _journal_root(agent), _workspace(agent)
+    owner = root / OWNER
     try:
-        target = agent.journal.backup(_journal_root(agent), keep=keep, today=today)
-    except (OSError, RuntimeError) as e:
+        held = owner.read_text(encoding="utf-8").strip() if owner.is_file() else ""
+    except OSError as e:
+        return f"failed: {owner} cannot be read: {type(e).__name__}"
+    if held and not _same(held, here):
+        return (
+            f"failed: {root} holds the journal backups of the workspace at {held}, which has "
+            "the same `name:`. Give this workspace its own name in brain.yaml (or, if that "
+            f"workspace moved here, delete {owner})"
+        )
+    try:
+        target = agent.journal.backup(root, keep=keep, today=today)
+        if not held:
+            owner.write_text(here + "\n", encoding="utf-8")
+    except (OSError, RuntimeError, sqlite3.Error) as e:
         return f"failed: {type(e).__name__}: {str(e)[:160]}"
     return f"ok: {target.name} ({target.stat().st_size // 1024} KB), kept {keep}"
+
+
+def _same(a: str, b: str) -> bool:
+    """Two spellings of one folder (a case-insensitive disk, a link) are the same workspace."""
+    if a == b:
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def backup_owner(agent: Agent) -> str | None:
+    """The workspace another one of the same name holds this one's backup folder for, or None."""
+    owner = _journal_root(agent) / OWNER
+    try:
+        held = owner.read_text(encoding="utf-8").strip() if owner.is_file() else ""
+    except OSError:
+        return None
+    return held if held and not _same(held, _workspace(agent)) else None
+
+
+def newest_journal_backup(agent: Agent) -> date | None:
+    """The day of the newest journal backup of this workspace, None when it has none (also
+    when the folder is another workspace's: its copies are not this one's)."""
+    if backup_owner(agent):
+        return None
+    root = _journal_root(agent)
+    days = []
+    for p in root.glob("journal-*.db") if root.is_dir() else []:
+        with contextlib.suppress(ValueError):
+            days.append(date.fromisoformat(p.stem.removeprefix("journal-")))
+    return max(days) if days else None
 
 
 def backup(agent: Agent, today: date | None = None) -> str:
@@ -589,14 +651,19 @@ CRON_TAG = "# brain-core"
 
 
 def cron_lines(
-    agent_dir: Path, brain_bin: str, name: str, daily_at: str, weekly_at: str
+    agent_dir: Path,
+    brain_bin: str,
+    name: str,
+    daily_at: str,
+    weekly_at: str,
+    logs: Path | None = None,
 ) -> list[str]:
     """Two crontab lines, tagged so install/uninstall can find their own."""
     dh, dm = (int(x) for x in daily_at.split(":"))
     wday, wtime = weekly_at.split()
     wh, wm = (int(x) for x in wtime.split(":"))
     weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].index(wday[:3].lower())
-    log = agent_dir / "data" / "logs"
+    log = logs or agent_dir / "data" / "logs"
     tag = f"{CRON_TAG} {name.lower()}"
     b, d = shlex.quote(brain_bin), shlex.quote(str(agent_dir))  # a space in $HOME is common
     dl, wl = shlex.quote(str(log / "daily.log")), shlex.quote(str(log / "weekly.log"))
@@ -612,11 +679,52 @@ def _crontab_merge(current: str, name: str, new_lines: list[str]) -> str:
     return "\n".join([*keep, *new_lines]).strip("\n") + ("\n" if keep or new_lines else "")
 
 
+def _crontab_dir_live(line: str) -> bool:
+    """Whether the workspace a tagged crontab line runs still exists (its brain.yaml). A line
+    that is commented out runs nothing."""
+    if line.lstrip().startswith("#"):
+        return False
+    try:
+        args = shlex.split(line, comments=True)  # a quoted path keeps its "#"
+    except ValueError:
+        return True  # unreadable: assume it is someone's
+    for i, a in enumerate(args[:-1]):
+        if a in ("daily", "weekly"):
+            return (Path(args[i + 1]) / "brain.yaml").is_file()
+    return True
+
+
+def _runs(line: str, agent_dir: Path) -> bool:
+    """Whether a crontab line runs this workspace, under another spelling of its path."""
+    try:
+        args = shlex.split(line, comments=True)
+    except ValueError:
+        return False
+    return any(
+        _same(args[i + 1], str(agent_dir))
+        for i, a in enumerate(args[:-1])
+        if a in ("daily", "weekly")
+    )
+
+
 def _install_crontab(agent: Agent, agent_dir: Path, brain_bin: str) -> list[str]:
     c = agent.config.cron
-    lines = cron_lines(agent_dir, brain_bin, agent.name, c.daily, c.weekly)
+    lines = cron_lines(agent_dir, brain_bin, agent.name, c.daily, c.weekly, agent.data_dir / "logs")
     cp = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
-    merged = _crontab_merge(cp.stdout if cp.returncode == 0 else "", agent.name, lines)
+    current = cp.stdout if cp.returncode == 0 else ""
+    tag, mine = f"{CRON_TAG} {agent.name.lower()} ", shlex.quote(str(agent_dir))
+    for ln in current.splitlines():
+        if (
+            tag in ln
+            and f" {mine} " not in ln
+            and _crontab_dir_live(ln)
+            and not _runs(ln, agent_dir)
+        ):
+            raise RuntimeError(
+                f"the crontab line {ln.strip()!r} runs another workspace of the same `name:`: "
+                "give this one its own name in brain.yaml"
+            )
+    merged = _crontab_merge(current, agent.name, lines)
     subprocess.run(["crontab", "-"], input=merged, text=True, check=True)
     return lines
 
@@ -630,13 +738,18 @@ def _install_crontab(agent: Agent, agent_dir: Path, brain_bin: str) -> list[str]
 
 
 def task_specs(
-    agent_dir: Path, brain_bin: str, name: str, daily_at: str, weekly_at: str
+    agent_dir: Path,
+    brain_bin: str,
+    name: str,
+    daily_at: str,
+    weekly_at: str,
+    logs: Path | None = None,
 ) -> dict[str, tuple[str, int | None, str]]:
     """Task name → (HH:MM, weekday 0=Sunday or None for daily, arguments for ``cmd``)."""
     wday, wtime = weekly_at.split()
     weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].index(wday[:3].lower())
     task = f"brain-core.{name.lower()}"
-    log = agent_dir / "data" / "logs"
+    log = logs or agent_dir / "data" / "logs"
 
     def run(sub: str) -> str:
         # cmd strips the outer pair of quotes, which is what lets the inner ones quote paths
@@ -722,14 +835,19 @@ def _delete_task(task: str) -> None:
 
 
 def plists(
-    agent_dir: Path, brain_bin: str, name: str, daily_at: str, weekly_at: str
+    agent_dir: Path,
+    brain_bin: str,
+    name: str,
+    daily_at: str,
+    weekly_at: str,
+    logs: Path | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Two launchd job definitions. daily_at like '06:07'; weekly_at like 'Sun 07:13'."""
     dh, dm = (int(x) for x in daily_at.split(":"))
     wday, wtime = weekly_at.split()
     wh, wm = (int(x) for x in wtime.split(":"))
     weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].index(wday[:3].lower())
-    logs = agent_dir / "data" / "logs"
+    logs = logs or agent_dir / "data" / "logs"
     label = f"io.brain-core.{name.lower()}"
     return {
         f"{label}.daily": {
@@ -761,10 +879,13 @@ def install(
     ``say`` receives one line before each slow step, so a caller can show what is happening."""
     agent_dir = agent.config_path.parent if agent.config_path else Path.cwd()
     brain_bin = shutil.which("brain") or str(Path(sys.executable).with_name("brain"))
-    (agent_dir / "data" / "logs").mkdir(parents=True, exist_ok=True)
+    logs = agent.data_dir / "logs"  # a workspace keeps its data in .brain/data, not ./data
+    logs.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32" and launch_dir is None:
         c = agent.config.cron
-        tasks = task_specs(agent_dir, brain_bin, agent.name, c.daily, c.weekly)
+        # shortcut: no check for another workspace of the same name here; the journal backup
+        # still refuses its folder. Read the task's arguments if Windows users report a clash
+        tasks = task_specs(agent_dir, brain_bin, agent.name, c.daily, c.weekly, logs)
         if load:
             for task, (at, weekday, arguments) in tasks.items():
                 if say:
@@ -779,14 +900,29 @@ def install(
             _install_crontab(agent, agent_dir, brain_bin)
             if load
             else cron_lines(
-                agent_dir, brain_bin, agent.name, agent.config.cron.daily, agent.config.cron.weekly
+                agent_dir,
+                brain_bin,
+                agent.name,
+                agent.config.cron.daily,
+                agent.config.cron.weekly,
+                logs,
             )
         )
     launch_dir = launch_dir or Path("~/Library/LaunchAgents").expanduser()
     launch_dir.mkdir(parents=True, exist_ok=True)
     c = agent.config.cron
+    jobs = plists(agent_dir, brain_bin, agent.name, c.daily, c.weekly, logs)
+    for label in jobs:
+        # the label is the name: a job of another workspace with this name would be replaced
+        other = _plist_dir(launch_dir / f"{label}.plist")
+        # a job left by a workspace that is gone (moved, deleted) is replaced; a live one is not
+        if other and not _same(str(other), str(agent_dir)) and (other / "brain.yaml").is_file():
+            raise RuntimeError(
+                f"{launch_dir / f'{label}.plist'} runs the workspace at {other}, which has the "
+                "same `name:`: give this one its own name in brain.yaml"
+            )
     written = []
-    for label, body in plists(agent_dir, brain_bin, agent.name, c.daily, c.weekly).items():
+    for label, body in jobs.items():
         path = launch_dir / f"{label}.plist"
         path.write_bytes(plistlib.dumps(body))
         written.append(str(path))
@@ -798,6 +934,16 @@ def install(
                 ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)], capture_output=True
             )
     return written
+
+
+def _plist_dir(path: Path) -> Path | None:
+    """The workspace a brain-core plist runs `brain daily|weekly` for; None when none can be
+    read from it."""
+    try:
+        args = plistlib.loads(path.read_bytes()).get("ProgramArguments", [])
+    except (OSError, plistlib.InvalidFileException, ValueError, AttributeError):
+        return None
+    return Path(str(args[2])).resolve() if len(args) > 2 else None
 
 
 def status(agent: Agent, launch_dir: Path | None = None) -> dict[str, str]:

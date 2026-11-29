@@ -48,7 +48,9 @@ def _no_real_journal_backup(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No test writes a journal backup into the developer's ~/Backups (M1c)."""
-    root = tmp_path_factory.getbasetemp() / "journal-backups"
+    # one folder per test: agents of one name in two tests are two workspaces, and the folder
+    # a backup claims for its workspace refuses the other
+    root = tmp_path_factory.mktemp("journal-backups")
     monkeypatch.setattr("brain_core.cron._journal_root", lambda agent: root / agent.name)
 
 

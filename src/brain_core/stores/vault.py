@@ -614,7 +614,9 @@ class VaultStore:
                 f"{said}- **Error:** {extra.get('error', text)}\n"
                 f"- **Correction:** {extra.get('correction', '')}\n"
                 f"- **Implied rule:** {extra.get('rule', '')}\n"
-                f"- **Theme:** {extra.get('theme', 'execution')}\n- **Promoted:** No\n"
+                # no theme given is none: a default one made three unrelated corrections a
+                # "pattern" and a draft rule (0.18.3)
+                f"- **Theme:** {' '.join(extra.get('theme', '').split())}\n- **Promoted:** No\n"
             )
             return self._insert_entry(self.root / FILES[kind], kind, title, body, when)
         if kind == "raw":

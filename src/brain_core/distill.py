@@ -9,12 +9,17 @@ is LLM work and stays in the skill.
 from __future__ import annotations
 
 import html
+import ipaddress
 import json
+import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
+import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date
 from pathlib import Path
@@ -66,12 +71,15 @@ def brain_distill(
         body = text
         meta["title"] = meta["title"] or source
     elif source.startswith(("http://", "https://")):
-        body, got, note = _capture_url(source)
+        if (host := private_host(source)) and not agent.config.capture.private_urls:
+            raise ValueError(
+                f"{host} is a local or private address: brain_distill reads only public pages "
+                "(capture.private_urls: true in brain.yaml allows them); nothing was fetched"
+            )
+        body, got, note = _capture_url(source, agent.config.capture.private_urls)
         meta = {**got, **{k: v for k, v in meta.items() if v}}
     else:
-        path = Path(source).expanduser()
-        if not path.exists():
-            raise ValueError(f"no such file: {path}")
+        path = allowed_file(agent, vault, source)
         if path.suffix.lower() == ".pdf":
             body, note = _pdf_stub(vault, path.read_bytes(), path.stem)
         else:
@@ -111,10 +119,110 @@ def brain_distill(
     return out
 
 
+def allowed_file(agent: Agent, vault: VaultStore, source: str) -> Path:
+    """The local file `source` names, when capture may read it (`CaptureConfig`). The path is
+    checked as written before anything on disk is touched (on Windows a \\\\host\\share path
+    opens a network session), then again once links are followed."""
+    path = Path(source).expanduser()
+    home = agent.config_path.parent if agent.config_path else Path.cwd()
+    roots = [home, vault.root, *(Path(a).expanduser() for a in agent.config.capture.allow)]
+    # the roots in both spellings: ~/Downloads may be a link to another volume, /tmp is /private/tmp
+    spelled = [Path(os.path.abspath(r)) for r in roots] + [r.resolve() for r in roots]
+    _inside(path, Path(os.path.abspath(path)), spelled)
+    if not path.exists():
+        raise ValueError(f"no such file: {path}")
+    return _inside(path, path.resolve(), [r.resolve() for r in roots])
+
+
+def _inside(path: Path, real: Path, roots: list[Path]) -> Path:
+    for top in roots:
+        if real != top and top not in real.parents:
+            continue
+        # below an allowed folder, not above it: a workspace may itself sit in a hidden one
+        if hidden := [p for p in real.relative_to(top).parts if p.startswith(".")]:
+            raise ValueError(
+                f"{path}: {hidden[0]} is hidden, where credentials and settings live, so "
+                "brain_distill does not read it; pass the text you want kept with text="
+            )
+        return real
+    raise ValueError(
+        f"{path} is outside the workspace, the vault and capture.allow in brain.yaml: add its "
+        "folder to capture.allow, or pass the text with text=; nothing was read"
+    )
+
+
+def private_host(url: str) -> str:
+    """The host of `url` when it is not a public one: this machine, a private or shared
+    network, or a form parsers read differently, else ""."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        return url[:80]
+    if "\\" in url or "%" in parts.netloc:
+        # `127.0.0.1\@example.com` is example.com to Python and 127.0.0.1 to a browser engine;
+        # an escaped host (loc%61lhost) is decoded by some fetchers and not others
+        return parts.netloc[:80] or url[:80]
+    # NFKC first: a fullwidth or circled spelling of 127.0.0.1 or localhost is the same host to IDNA
+    host = unicodedata.normalize("NFKC", parts.hostname or "").lower().rstrip(".")
+    if not host:
+        return url[:80]
+    if ":" not in host:  # a name, not an IPv6 literal: read it as the resolver will (IDNA)
+        try:
+            # nameprep drops what NFKC keeps and a resolver ignores (a soft hyphen: local­host)
+            host = host.encode("idna").decode("ascii").rstrip(".")
+        except UnicodeError:
+            return host[:80]  # no resolver reads it as written: refused, not guessed
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        return host
+    ip = _address(host)
+    if ip is None:
+        # shortcut: a public name that resolves to a private address passes; resolving here
+        # would put DNS on every capture and in the tests. Resolve first if that case matters
+        return ""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    # not global: private, shared (100.64/10), loopback, link-local, reserved; and multicast
+    return "" if ip.is_global and not ip.is_multicast else host
+
+
+def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """`host` as an address, in every form a fetcher accepts: 127.1, 2130706433, 0x7f000001
+    and 0177.0.0.1 are all 127.0.0.1 to inet_aton and to browsers."""
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    try:
+        return ipaddress.IPv4Address(socket.inet_aton(host))
+    except OSError:
+        return None
+
+
+class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is a new request: to a local or private address it is refused like one
+    (unless `capture.private_urls`, which allows the first request too)."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if host := private_host(newurl):
+            raise urllib.error.URLError(f"redirect to a local or private address refused: {host}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_CheckedRedirect)
+_OPEN = urllib.request.build_opener()  # capture.private_urls: true
+
+
 # ── capture paths ─────────────────────────────────────────────────────────────
 
 
-def _capture_url(url: str) -> tuple[str, dict[str, str], str]:
+def _capture_url(url: str, private: bool = False) -> tuple[str, dict[str, str], str]:
     if m := _GITHUB.match(url):
         return _github(m.group(1), m.group(2).removesuffix(".git"))
     if m := _YOUTUBE.match(url):
@@ -125,10 +233,27 @@ def _capture_url(url: str) -> tuple[str, dict[str, str], str]:
             {"source": url, "title": url.rsplit("/", 1)[-1]},
             "PDF URL: download it and pass the file path",
         )
-    body, meta = _defuddle(url)
+    # one fetch, through the opener that checks every redirect; defuddle reads the saved page
+    # and never goes to the network itself (its own fetch would follow any redirect)
+    try:
+        raw = _http(url, private=private)
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        why = getattr(e, "code", None) or getattr(e, "reason", None) or type(e).__name__
+        return (
+            "",
+            {"source": url},
+            (
+                f"the page could not be fetched ({why}): read it in a browser and call again "
+                "with text="
+            ),
+        )
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(tmp) / "page.html"
+        # the page's own address, so defuddle keeps relative links whole
+        page.write_text(f'<base href="{html.escape(url, quote=True)}">\n{raw}', encoding="utf-8")
+        body, meta = _defuddle(str(page))
     if body and len(body.split()) >= MIN_WORDS:
         return body, {"source": url, **meta}, ""
-    raw = _http(url)
     meta2 = {
         "title": _first(_TITLE, raw),
         "author": _first(_AUTHOR, raw),
@@ -145,7 +270,9 @@ def _capture_url(url: str) -> tuple[str, dict[str, str], str]:
     )
 
 
-def _defuddle(url: str) -> tuple[str, dict[str, str]]:
+def _defuddle(source: str) -> tuple[str, dict[str, str]]:
+    """Defuddle's markdown and metadata for `source`, a saved HTML file."""
+    url = source
     if not shutil.which("npx"):
         return "", {}
     try:
@@ -267,12 +394,16 @@ def _pdf_stub(vault: VaultStore, data: bytes, stem: str) -> tuple[str, str]:
     )
 
 
-def _http(url: str, timeout: float = 30) -> str:
+def _http(url: str, timeout: float = 30, private: bool = False) -> str:
     req = urllib.request.Request(
         url, headers={"User-Agent": "brain-core/0.2 (+https://github.com/xy-claude/brain-core)"}
     )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return str(r.read().decode("utf-8", errors="replace"))
+    with (_OPEN if private else _OPENER).open(req, timeout=timeout) as r:
+        charset, data = r.headers.get_content_charset() or "utf-8", r.read()
+    try:
+        return str(data.decode(charset, errors="replace"))
+    except LookupError:  # a charset Python does not know
+        return str(data.decode("utf-8", errors="replace"))
 
 
 def _first(rx: re.Pattern[str], s: str) -> str:

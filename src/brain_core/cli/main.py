@@ -156,7 +156,8 @@ def daily_cmd(
 
     with _open(path) as agent:
         out = daily(agent, shadow=True) if shadow else daily(agent)
-    typer.echo(f"brief: {out['brief']} (~{out['brief_tokens']} tokens)")
+    tokens = f" (~{out['brief_tokens']} tokens)" if out["brief_tokens"] else ""
+    typer.echo(f"brief: {out['brief']}{tokens}")
     if shadow:
         miss = out["missing_sections"]
         typer.echo(f"parity vs {out['shadow_of']}: {len(miss)} section(s) missing here")
@@ -164,10 +165,16 @@ def daily_cmd(
             typer.echo(f"  missing: {m}")
     typer.echo(f"health: {out['health']}")
     typer.echo(f"backup: {out['backup']}")
+    if "journal_backup" in out:
+        typer.echo(f"journal backup: {out['journal_backup']}")
     if "update" in out:
         typer.echo(f"update: {out['update']}")
     for n, line in out.get("models", {}).items():
         typer.echo(f"model {n}: {line}")
+    # a scheduled run has no reader: a failed backup must show as a failed job, not a quiet line
+    if any(str(out.get(k, "")).startswith("failed") for k in ("backup", "journal_backup")):
+        typer.echo("ERROR: a backup failed (see above)", err=True)
+        raise typer.Exit(code=1)
 
 
 @app.command("weekly")

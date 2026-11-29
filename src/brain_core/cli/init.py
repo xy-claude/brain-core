@@ -9,6 +9,7 @@ files. An optional ``--profile DIR`` is copied over the result last, so a user's
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from datetime import date
@@ -99,6 +100,12 @@ def init_agent(
             flags=re.M,
         )
         y.write_text(text, encoding="utf-8")
+        # nor its MCP server: whatever listens on that port would be offered to the agent as
+        # tools, by an install that said it has no Hindsight (0.18.3)
+        mcp = target / ".mcp.json"
+        servers = json.loads(mcp.read_text(encoding="utf-8"))
+        servers.get("mcpServers", {}).pop("hindsight", None)
+        mcp.write_text(json.dumps(servers, indent=2) + "\n", encoding="utf-8")
     if profile is not None:
         for src in sorted(p for p in profile.rglob("*") if p.is_file()):
             dest = target / src.relative_to(profile)
