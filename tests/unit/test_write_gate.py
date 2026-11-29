@@ -199,7 +199,53 @@ CLOSE = [
     ("The 2025 marketing budget is 40000 dollars", "The 2026 marketing budget is 52000 dollars"),
     ("The primary database of the shop service listens on port 5432", "The primary database of the ledger service listens on port 5433"),
     ("The user prefers dark mode in every editor", "User prefers dark mode in every editor"),
+    ("Traffic from eu-west to us-east costs 0.02 per GB", "Traffic from us-east to eu-west costs 0.09 per GB"),
+    ("Port 80 forwards to 8080 on the edge proxy", "Port 8080 forwards to 443 on the edge proxy"),
+    ("Alice reports to Bob since 2024 on the platform team", "Bob reports to Alice since 2025 on the platform team"),
+    ("Staging replicates to production every night", "Production does not replicate to staging every night"),
+    ("PR #123 is waiting on review from the platform team", "PR #456 is waiting on review from the platform team"),
+    ("Host web1 serves the shop frontend behind the proxy", "Host web2 serves the shop frontend behind the proxy"),
+    ("The v1 API of the billing service is deprecated", "The v2 API of the billing service is deprecated"),
+    ("The marketing budget for Q3 is 40k for the shop", "The marketing budget for Q4 is 40k for the shop"),
+    ("Ticket ENG-1234 tracks the flaky login test", "Ticket ENG-1240 tracks the flaky login test"),
+    ("Contractors must sign the NDA before access", "Contractors may sign the NDA before access"),
+    ("Agents should run the linter before every commit", "Agents must run the linter before every commit"),
+    ("The shop has a CDN in front of the images", "The shop had a CDN in front of the images"),
 ]  # fmt: skip
+
+KEPT = [
+    ("The p99 latency budget for the API is .25 seconds", "The p99 latency budget for the API is 25 seconds"),
+    ("The orders collection in Mongo is keyed by id", "The orders collection in Mongo is keyed by _id"),
+    ("The config field for the variant is named type_", "The config field for the variant is named type"),
+    ("Deploys of the shop must run with --force today", "Deploys of the shop must run with force today"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("old", "new"), KEPT)
+def test_a_character_that_carries_meaning_is_not_cut(old: str, new: str) -> None:
+    v = _vault()
+    brain_remember([v], old, "fact")
+    assert brain_remember([v], new, "fact")["status"] == "written"
+
+
+def test_a_tie_goes_to_the_line_with_the_same_words(tmp_path: Path) -> None:
+    with _agent(tmp_path) as agent:
+        a = "Server A of the cluster runs Postgres 16 for billing"
+        b = "Server B of the cluster runs Postgres 16 for billing"
+        agent.brain_remember(a, "fact")
+        old = agent.brain_remember(b, "fact")["possible_change"]
+        again = agent.brain_remember(b, "fact", supersedes=old["id"][:16])
+        assert again["status"] == "duplicate" and again["supersedes"] == old["id"][:16]
+
+
+def test_a_named_replacement_on_a_new_line_is_checked_too(tmp_path: Path) -> None:
+    with _agent(tmp_path) as agent:
+        out = agent.brain_remember(
+            "The shop runs on Postgres 16", "fact", supersedes="0123456789abcdef"
+        )
+    assert "names no record" in out["supersedes_refused"]
+    meta = tmp_path / "vault" / "record_meta.md"
+    assert not meta.exists() or "0123456789abcdef" not in meta.read_text()
 
 
 @pytest.mark.parametrize(("old", "new"), CHANGES)

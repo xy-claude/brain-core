@@ -165,6 +165,12 @@ def private_host(url: str) -> str:
     host = unicodedata.normalize("NFKC", parts.hostname or "").lower().rstrip(".")
     if not host:
         return url[:80]
+    if ":" not in host:  # a name, not an IPv6 literal: read it as the resolver will (IDNA)
+        try:
+            # nameprep drops what NFKC keeps and a resolver ignores (a soft hyphen: local­host)
+            host = host.encode("idna").decode("ascii").rstrip(".")
+        except UnicodeError:
+            return host[:80]  # no resolver reads it as written: refused, not guessed
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
         return host
     ip = _address(host)

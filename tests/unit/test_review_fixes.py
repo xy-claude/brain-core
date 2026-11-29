@@ -73,6 +73,11 @@ def test_fullwidth_and_multicast_hosts_are_not_public(url: str) -> None:
     assert d.private_host(url)
 
 
+@pytest.mark.parametrize("url", ["http://local\u00adhost:8888/x", "http://127.0.0.\u00ad1/"])
+def test_a_soft_hyphen_does_not_hide_a_local_host(url: str) -> None:
+    assert d.private_host(url)
+
+
 def test_an_owner_linked_session_file_stays_a_link(tmp_path: Path) -> None:
     outside = tmp_path / "elsewhere" / "state.md"
     outside.parent.mkdir()

@@ -96,7 +96,10 @@ _NEUTRAL = frozenset(
         "shall", "must", "may", "might", "the", "an",
     ]
 )  # fmt: skip
-_EDGE = ".,;:!?()[]{}\"'*_`"  # cut from a word's ends, never from inside it
+# cut from a word's ends, never from inside it: sentence punctuation and quotes. A leading "."
+# (.25, .env), "-" (--force, -5) or "_" (_id) is part of the word; "_x_" is markdown emphasis
+_TAIL = ".,;:!?)]}\"'*`"
+_HEAD = "([{\"'*`"
 _NUM = re.compile(r"\d[\d.,:/-]*")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TITLE = re.compile(r"^\*\*[^*]+\*\* — ")  # as VaultStore writes a titled pattern
@@ -171,6 +174,14 @@ def brain_remember(
             "note": "a close line is held. If the new one replaces it, save the same text "
             f"again with extra={{'supersedes': '{match[0].id[:16]}'}}; if both hold, do nothing",
         }
+    if (given := extra.get("supersedes", "").strip().lower()) and verdict != "change":
+        # the caller's own claim of a replacement, on a new line: checked as on a duplicate
+        checked = _supersede_check(ordered, given)
+        if checked:
+            out.update(checked)
+            extra.pop("supersedes", None)
+        else:
+            out["supersedes"] = given[:16]
     if match and verdict == "change":
         out["contradiction"] = _brief(match[0])
         # the start of the old line is enough for recall to know it, and a fact that changes
@@ -279,6 +290,11 @@ def _closest(stores: Sequence[Store], kind: Kind, text: str) -> tuple[Record, fl
             with contextlib.suppress(OSError):
                 retired |= store.retired()
     best: tuple[Record, float] | None = None
+    said = _words(text)
+
+    def exact(r: Record) -> bool:
+        return _words(core(r.text, kind)) == said
+
     for store in stores:
         if getattr(store, "whole", False):
             continue
@@ -306,12 +322,32 @@ def _closest(stores: Sequence[Store], kind: Kind, text: str) -> tuple[Record, fl
                 continue
             old = tokens(core(r.text, kind))
             j = len(new & old) / len(new | old) if old else 0.0
-            if best is None or j > best[1]:
+            # on a tie the line with the same words wins: "Server A" and "Server B" share
+            # every token, and a save of B again is B's duplicate, not a change of A
+            if best is None or j > best[1] or (j == best[1] and exact(r)):
                 best = (r, j)
     return best
 
 
 _ID = re.compile(r"[0-9a-f]{16,64}")
+
+
+def _supersede_check(stores: Sequence[Store], old: str) -> dict[str, str]:
+    """Why `old` cannot be named as replaced (empty when it can): not an id, no store here
+    keeps replacement links, or no held record has it."""
+    if not _ID.fullmatch(old):
+        return {"supersedes_refused": f"{old[:40]!r} is not a record id (16 hex characters)"}
+    if not any(callable(getattr(s, "supersede", None)) for s in stores):
+        return {"supersedes_refused": "no store here keeps replacement links (it needs a vault)"}
+    index = next((i for s in stores if (i := getattr(s, "index", None)) is not None), None)
+    db = getattr(index, "db", None)
+    if (
+        db is not None
+        and db.fetchone("SELECT 1 FROM records_fts WHERE rid LIKE ? LIMIT 1", (old[:16] + "%",))
+        is None
+    ):
+        return {"supersedes_refused": f"{old[:16]} names no record held here"}
+    return {}
 
 
 def _supersede(stores: Sequence[Store], new: str, old: str, when: date) -> dict[str, str]:
@@ -365,18 +401,40 @@ def _verdict(text: str, old: Record, j: float, kind: Kind) -> str | None:
     # word ("Server A" / "Server B"), a second value ("server 1 on 8001"), a weekday or a month
     # may name another thing, so those are said, never retired on a guess
     calendar = any(t in _CALENDAR for side in values for t in side)
-    single = all(len(side) <= 1 for side in values)
+    # one value swapped, counted by place when both lines hold as many: "80 → 8080" read as
+    # "8080 → 443" changes both places, though only one number left
+    old_vals, new_vals = [w for w in was if _value(w)], [w for w in new if _value(w)]
+    if len(old_vals) == len(new_vals):
+        single = sum(a != b for a, b in zip(old_vals, new_vals, strict=True)) <= 1
+    else:
+        single = all(len(side) <= 1 for side in values)
+    # the rest in the same order on both sides: "eu-west to us-east" and its reverse are two
+    # routes, whatever value changed beside them
+    in_order = _rest(new) == _rest(was)
     if (
         j >= CONTRADICTION
         and not calendar
         and single
+        and in_order
         and words <= _POLARITY
         and (any(values) or words)
     ):
         return "change"
-    if j >= DUPLICATE or (j >= CONTRADICTION and (any(values) or words)):
+    # a swapped auxiliary or modal (must / may, has / had) changes what is said: named, never
+    # a new value of the line
+    swapped = any(t in _NEUTRAL for t in (*added, *removed))
+    if j >= DUPLICATE or (j >= CONTRADICTION and (any(values) or words or swapped or not in_order)):
         return "close"
     return None
+
+
+def _rest(words: list[str]) -> list[str]:
+    """The words a value or a negation leaves, in order, with a plural -s cut."""
+    return [
+        w[:-1] if w.endswith("s") and len(w) > 3 else w
+        for w in words
+        if not _value(w) and w not in _POLARITY and w not in _NEUTRAL
+    ]
 
 
 def _words(text: str) -> list[str]:
@@ -385,16 +443,20 @@ def _words(text: str) -> list[str]:
     word; an apostrophe, straight or curly, is dropped, so "doesn't" is `doesnt`."""
     out = []
     for w in text.lower().replace("\u2019", "'").split():
-        w = w.strip(_EDGE).replace("'", "")
-        if w.startswith("-") and not w[1:2].isdigit():
-            w = w.lstrip("-")
+        w = w.lstrip(_HEAD).rstrip(_TAIL).replace("'", "")
+        if len(w) > 2 and w[0] == w[-1] == "_":
+            w = w[1:-1]
         if w:
             out.append(w)
     return out
 
 
 def _value(t: str) -> bool:
-    return any(c.isdigit() for c in t) or t in _CALENDAR
+    """A value: a number, amount, version, date or time (it starts with a digit, a sign, a
+    decimal point or a currency sign: 5gb, $5, 10%, -5, .25, 18.17.0, 09:30), or a weekday or
+    month. A name with a digit in it (web1, v2, q3, eng-1234, #123) names a thing: a word."""
+    head = t.lstrip("-+.$€£¥")
+    return bool(head[:1].isdigit()) or t in _CALENDAR
 
 
 def core(text: str, kind: Kind = "fact") -> str:
