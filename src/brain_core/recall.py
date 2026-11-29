@@ -152,6 +152,7 @@ def brain_recall(
     as_of: date | None = None,
     timings: dict[str, float] | None = None,
     judge_when: str = "always",
+    hidden: bool = False,
 ) -> dict[str, Any]:
     """``timings``: when given, filled with the milliseconds each stage took (``store.<name>``
     per store read, which includes the vault's sync; ``vectors``; ``judge``; ``total``).
@@ -339,6 +340,7 @@ def brain_recall(
         # and a question about the past can still find the old value
         return 0.5 if quoted(r) else 1.0
 
+    gone = set() if hidden else _hidden(stores)
     ordered = sorted(
         (
             (
@@ -347,6 +349,7 @@ def brain_recall(
                 sc * halved(r) * (0.7 if r.kind == "transcript" or s == "archive" else 1.0),
             )
             for r, s, sc in hits.values()
+            if r.id[:16] not in gone  # so the keyword lead, and the miss flag, skip them too
         ),
         key=lambda h: (h[2], _when(h[0])),
         reverse=True,
@@ -428,6 +431,12 @@ def brain_recall(
     unsure = (
         not ordered or bool(q_tok and best < _MISS_BELOW) or (vec_lead is not None and not agree)
     )
+    # what a person took out of plain recall (0.20.0): a relation whose every claim was rejected
+    # or retracted in claim_reviews.md, a record retired with `brain retire`. Left out before
+    # any model reads the list; `hidden=True` (brain recall --hidden) shows them
+    left_out = sum(1 for r, _s, _sc in hits.values() if r.id[:16] in gone)
+    if gone:  # the other nets bring them back in: out again
+        ordered = [h for h in ordered if h[0].id[:16] not in gone]
     # what the judge said: its status, the ids it picked, how many it read of those gathered
     judgement = dict(picked) if picked is not None else None
     if judge is not None and judge_when == "low" and not unsure and judgement is None:
@@ -489,6 +498,11 @@ def brain_recall(
         "total": total,
         "results": results,
     }
+    if left_out:
+        out["hidden"] = (
+            f"{left_out} record(s) a person rejected or retired are left out; "
+            "`brain recall --hidden` shows them"
+        )
     if fmt == "detailed":
         out["confidence"] = {
             "cover": round(best, 2),
@@ -546,6 +560,29 @@ def brain_recall(
             else "no hits; try fewer or different words, or scope='all'"
         )
     stage["total"] = _ms(clock)
+    return out
+
+
+def _hidden(stores: Sequence[Store]) -> set[str]:
+    """Ids (16) plain recall leaves out: retired in record_meta.md (`retired: <day> <why>`, until
+    a later `retired: no`), and relations whose every claim a person rejected or retracted."""
+    vault = next((s for s in stores if s.name == "vault" and hasattr(s, "meta")), None)
+    out: set[str] = set()
+    if vault is None:
+        return out
+    with contextlib.suppress(OSError):
+        for rid, d in vault.meta().items():
+            if (v := d.get("retired", "").strip()) and not v.startswith("no"):
+                out.add(rid[:16])
+    claims = getattr(vault, "claims", None)
+    if claims is not None:
+        with contextlib.suppress(Exception):  # a claims table that cannot be read hides nothing
+            claims.settle()  # a review line read by this search's sync counts at once
+            for row in claims.db.fetchall(
+                "SELECT ce.record_id FROM claim_evidence ce JOIN claims c ON c.id = ce.claim_id "
+                "GROUP BY ce.record_id HAVING SUM(c.lifecycle <> 'rejected') = 0"
+            ):
+                out.add(str(row[0])[:16])
     return out
 
 

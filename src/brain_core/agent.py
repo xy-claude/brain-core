@@ -226,6 +226,7 @@ class Agent:
         vectors: bool = True,
         as_of: Date | None = None,
         today: Date | None = None,
+        hidden: bool = False,
     ) -> dict[str, Any]:
         """One query across every store, deduplicated and ranked. See :mod:`brain_core.recall`.
 
@@ -262,6 +263,7 @@ class Agent:
             today=today,
             timings=stages,
             judge_when=self._config.recall.judge_when,
+            hidden=hidden,
         )
         # the time of each stage, read by the MCP wrapper into the call's metrics row (0.19.0)
         self.last_stages = stages

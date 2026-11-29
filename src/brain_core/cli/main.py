@@ -1082,6 +1082,57 @@ def doctor_cmd(
     typer.echo(f"Brain: {'OK' if st['ok'] else 'ATTENTION'}")
 
 
+@app.command("retire")
+def retire_cmd(
+    record: Annotated[
+        str,
+        typer.Argument(help="The record's id (from brain recall --detailed or doctor), 8+ chars."),
+    ] = "",
+    path: Annotated[
+        Path, typer.Option("--path", "-p", help="Agent directory or brain.yaml.")
+    ] = Path(),
+    reason: Annotated[str, typer.Option("--reason", help="Why it is taken out.")] = "",
+    undo: Annotated[bool, typer.Option("--undo", help="Put a retired record back.")] = False,
+    list_: Annotated[bool, typer.Option("--list", help="List the retired records.")] = False,
+) -> None:
+    """Take a record out of plain recall, reversibly: a `retired:` line in record_meta.md (the
+    file and its line stay as they are). `--undo` puts it back; `brain recall --hidden` still
+    finds it. For text that must be gone for good, `brain purge`."""
+    from datetime import date as _date
+
+    with _open(path) as agent:
+        vault = next((s for s in agent.stores if isinstance(s, VaultStore)), None)
+        if vault is None or vault.index is None:
+            typer.echo("ERROR: brain retire needs stores.vault in brain.yaml", err=True)
+            raise typer.Exit(code=1)
+        if list_:
+            for rid, d in sorted(vault.meta().items()):
+                if (v := d.get("retired", "").strip()) and not v.startswith("no"):
+                    typer.echo(f"{rid}  {v}")
+            return
+        rid = _record_id(agent, record)
+        today = _date.today()
+        why = " ".join(reason.split()).replace("|", "/")
+        vault._note_meta(rid, today, {"retired": "no" if undo else f"{today} {why}".strip()})
+        agent.log_event("record_retired", {"id": rid[:16], "undo": undo})
+    typer.echo(f"{'put back' if undo else 'retired'}: {rid[:16]}")
+
+
+def _record_id(agent: Agent, prefix: str) -> str:
+    """The one indexed record whose id starts with `prefix` (8 characters or more)."""
+    prefix = prefix.strip().lower()
+    if len(prefix) < 8 or not all(c in "0123456789abcdef" for c in prefix):
+        typer.echo("ERROR: give the record id, 8 hex characters or more", err=True)
+        raise typer.Exit(code=1)
+    rows = agent.db.fetchall(
+        "SELECT DISTINCT rid FROM records_fts WHERE rid LIKE ?", (prefix + "%",)
+    )
+    if len(rows) != 1:
+        typer.echo(f"ERROR: {len(rows)} records have an id starting {prefix}", err=True)
+        raise typer.Exit(code=1)
+    return str(rows[0][0])
+
+
 @app.command("models")
 def models_cmd(
     path: Annotated[Path, typer.Argument(help="Agent directory or brain.yaml.")] = Path(),
@@ -1145,6 +1196,10 @@ def recall_cmd(
             "for the error line, print additionalContext JSON when a past session holds it.",
         ),
     ] = False,
+    hidden: Annotated[
+        bool,
+        typer.Option("--hidden", help="Also show what a person rejected or retired."),
+    ] = False,
 ) -> None:
     """brain_recall from the shell: one line per hit, `[kind] date source: text`. Ask the full
     question in plain words, with any exact name, number or file you know."""
@@ -1166,7 +1221,7 @@ def recall_cmd(
             # failed command must never start a model) and no entry in the miss log
             out = recall.brain_recall(agent.stores, query, scope=scope, fmt="detailed", limit=limit)
         else:
-            out = agent.brain_recall(query, scope=scope, fmt="detailed", limit=limit)
+            out = agent.brain_recall(query, scope=scope, fmt="detailed", limit=limit, hidden=hidden)
     hits = out["results"]
     if hook:
         words = recall.tokens(query)

@@ -62,7 +62,7 @@ def test_a_planted_credential_is_masked_in_every_claim_path(tmp_path: Path) -> N
     out = brain_recall(
         [v, GraphStore(db, v.root / "relations.md")], "what does the ride app use?",
         fmt="detailed", today=date(2026, 12, 12), graph=GraphNet(v.claims, v.index),
-        as_of=date(2026, 12, 12),
+        as_of=date(2026, 12, 12), hidden=True,  # the rejected relation is out of plain recall
     )  # fmt: skip
     assert out["results"] and TOKEN not in json.dumps(out)
 

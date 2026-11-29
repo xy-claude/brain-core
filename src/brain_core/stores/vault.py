@@ -316,6 +316,7 @@ class VaultStore:
                 "until",
                 "asserted_by",
                 "basis",
+                "retired",
             )
             if extra.get(k)
         }
