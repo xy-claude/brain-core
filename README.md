@@ -149,7 +149,7 @@ Both. One Python package, three ways in:
 | Piece | What it is | Who uses it |
 |---|---|---|
 | `brain serve` | an MCP server that Claude Code starts from the agent's `.mcp.json` and that exposes five tools | the agent, every session, without you touching it |
-| `brain` command | a CLI: `brain init`, `brain adopt`, `brain doctor`, `brain version`, `brain index`, `brain models`, `brain graph`, `brain hindsight install`, `brain cron install`, `brain desktop`, `brain daily`, `brain weekly`; and `brain brief`, `brain capture`, `brain recall`, which the hooks call (`brain lessons` is an optional fourth) | you, once at setup, then cron and the hooks |
+| `brain` command | a CLI: `brain init`, `brain adopt`, `brain doctor` (`--usage` for latency, reply size and misses against repairs), `brain version`, `brain index`, `brain models`, `brain graph`, `brain hindsight install`, `brain cron install`, `brain desktop`, `brain daily`, `brain weekly`, `brain retire` (a record out of plain recall, reversibly), `brain purge` (a fact's text gone for good, backed up first); and `brain brief`, `brain capture`, `brain recall`, which the hooks call (`brain lessons` is an optional fourth) | you, once at setup, then cron and the hooks |
 | `brain_core.Agent` | the Python library both of the above sit on | the eval runner, the demo script, your own scripts |
 
 ## Install details

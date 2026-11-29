@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
@@ -149,13 +150,22 @@ def brain_recall(
     picked: Mapping[str, Any] | None = None,
     graph: GraphNet | None = None,
     as_of: date | None = None,
+    timings: dict[str, float] | None = None,
+    judge_when: str = "always",
+    hidden: bool = False,
 ) -> dict[str, Any]:
-    """``picked``: the ``judgement`` an earlier call of the same question returned. A later
+    """``timings``: when given, filled with the milliseconds each stage took (``store.<name>``
+    per store read, which includes the vault's sync; ``vectors``; ``judge``; ``total``).
+    Numbers only, never text: production logs them with each call.
+
+    ``picked``: the ``judgement`` an earlier call of the same question returned. A later
     page (``offset`` > 0) passes it so the page continues the judged order; the judge itself
     is only ever asked for the first page. ``graph`` (M4): the claims around the entities
     the question names, as one more net. ``as_of``: the day the question is about, for the
     claims and for which replacement already stood then."""
     today = today or date.today()
+    clock = time.perf_counter()
+    stage: dict[str, float] = timings if timings is not None else {}
     names = [s.name for s in stores]
     asked = [s for s in stores if getattr(s, "recall", True)]  # a store can opt out of recall
     # the vault's index holds every fact and pattern as its file has it now; the SQLite copy
@@ -209,6 +219,7 @@ def brain_recall(
     for store in chosen:
         ranked = bool(getattr(store, "ranked", False))
         found[store.name] = []
+        began = time.perf_counter()
         try:
             # a store that ranks the whole bank by query (Hindsight) is asked once, not per kind
             whole = bool(getattr(store, "whole", False))
@@ -231,6 +242,7 @@ def brain_recall(
         except Exception as e:  # a dead store must not kill recall
             report[store.name] = f"error: {type(e).__name__}: {str(e)[:120]}"
             found[store.name] = []
+        stage[f"store.{store.name}"] = _ms(began)
 
     # index records share one bm25 scale: each is worth its share of the best one
     top = max((r.score for rs in found.values() for r, _ in rs), default=0.0)
@@ -328,6 +340,7 @@ def brain_recall(
         # and a question about the past can still find the old value
         return 0.5 if quoted(r) else 1.0
 
+    gone = set() if hidden else _hidden(stores)
     ordered = sorted(
         (
             (
@@ -336,6 +349,7 @@ def brain_recall(
                 sc * halved(r) * (0.7 if r.kind == "transcript" or s == "archive" else 1.0),
             )
             for r, s, sc in hits.values()
+            if r.id[:16] not in gone  # so the keyword lead, and the miss flag, skip them too
         ),
         key=lambda h: (h[2], _when(h[0])),
         reverse=True,
@@ -346,6 +360,8 @@ def brain_recall(
     found_by: dict[str, list[str]] = {}
     walked: list[Hit] = []
     graph_info: dict[str, Any] = {}
+    vec_top: float | None = None  # the best cosine of the vector net, when it ran
+    vec_lead: set[str] | None = None  # its first ten
     if graph is not None and scope not in ("transcript", "transcripts"):
         try:
             walked, graph_info = graph.search(query, as_of, today, in_scope, candidates)
@@ -363,6 +379,7 @@ def brain_recall(
         # a scope is cut out of the whole net, not out of the nearest few: a small kind (45
         # decisions among 5,400 records) got next to nothing from the nearest 150
         fetch = candidates if scope == "all" else max(candidates, _SCOPED_NET)
+        began = time.perf_counter()
         try:
             # the archive's 0.7 stays on the keyword score only: cosines sit in a narrow band,
             # where it sent the best archive record from place 3 to place 81
@@ -373,9 +390,13 @@ def brain_recall(
             ]
         except EmbedUnavailable as e:
             report["vectors"] = f"unavailable: {str(e)[:120]}"
+            stage["vectors"] = _ms(began)
         else:
+            stage["vectors"] = _ms(began)
             near.sort(key=lambda h: h[2], reverse=True)
             near = near[:candidates]
+            vec_top = near[0][2] if near else None
+            vec_lead = {h[0].id for h in near[:10]}
             report["vectors"] = len(near)
             nets = {"keyword": ordered[:candidates], "vector": near}
             if index is not None and (days := days_asked(query, today)):
@@ -400,10 +421,29 @@ def brain_recall(
     ordered = _current(ordered, replaced, index, found_by, in_scope)
     if earlier:  # the value of the day asked about goes just above what replaced it later
         ordered = _current(ordered, earlier, index, found_by, in_scope, "as_of")
+    if index and q_tok and lead:
+        # written memory leads the list: it alone says whether the question is answered. Raw
+        # overlap would let a record with only the question's common words count as an answer
+        best = index.cover(query, lead)
+    # how sure the searches are, before any model reads them (0.19.0): the keyword cover of the
+    # lead, the best vector match, and whether the vector net has the keyword lead near its top
+    agree = bool(lead) and vec_lead is not None and lead[0] in vec_lead
+    unsure = (
+        not ordered or bool(q_tok and best < _MISS_BELOW) or (vec_lead is not None and not agree)
+    )
+    # what a person took out of plain recall (0.19.0): a relation whose every claim was rejected
+    # or retracted in claim_reviews.md, a record retired with `brain retire`. Left out before
+    # any model reads the list; `hidden=True` (brain recall --hidden) shows them
+    left_out = sum(1 for r, _s, _sc in hits.values() if r.id[:16] in gone)
+    if gone:  # the other nets bring them back in: out again
+        ordered = [h for h in ordered if h[0].id[:16] not in gone]
     # what the judge said: its status, the ids it picked, how many it read of those gathered
     judgement = dict(picked) if picked is not None else None
-    if judgement is None and judge is not None and ordered and offset == 0:
+    if judge is not None and judge_when == "low" and not unsure and judgement is None:
+        report["judge"] = "skipped: the searches agree on a strong match"
+    elif judgement is None and judge is not None and ordered and offset == 0:
         read = ordered[:judge_candidates]
+        began = time.perf_counter()
         try:
             picks, status = judging.judge(
                 judge, query, [(r, stale(r)) for r, _s, _sc in read], today, len(ordered)
@@ -417,6 +457,7 @@ def brain_recall(
                 "read": len(read),
                 "gathered": len(ordered),
             }
+        stage["judge"] = _ms(began)
     verdict = ""
     if judgement is not None:
         # by id and not by place, so a later page puts the same records first and continues
@@ -430,12 +471,15 @@ def brain_recall(
         ordered = _current(ordered, replaced, index, found_by, in_scope)  # for the judge too
         if earlier:
             ordered = _current(ordered, earlier, index, found_by, in_scope, "as_of")
+        if gone:  # a replacement pulled back in from the index may be one a person retired
+            ordered = [h for h in ordered if h[0].id[:16] not in gone]
     total = len(ordered)
     paths = graph_info.pop("paths", {})
     results = [
         _item(r, s, sc, fmt, stale(r), found_by.get(r.id), paths.get(r.id))
         for r, s, sc in ordered[offset : offset + limit]
     ]
+    _provenance(stores, ordered[offset : offset + limit], results)
     if as_of is not None:
         # asked about a day, every result says how it stands to that day; none is dropped,
         # for a record about another time can still be the answer (H.4). The claims say it
@@ -449,10 +493,6 @@ def brain_recall(
                 )
             elif not r.undated and r.date > as_of:
                 item["after_as_of"] = True
-    if index and q_tok and lead:
-        # written memory leads the list: it alone says whether the question is answered. Raw
-        # overlap would let a record with only the question's common words count as an answer
-        best = index.cover(query, lead)
     out: dict[str, Any] = {
         "query": query,
         "scope": scope,
@@ -460,6 +500,18 @@ def brain_recall(
         "total": total,
         "results": results,
     }
+    if left_out:
+        out["hidden"] = (
+            f"{left_out} record(s) a person rejected or retired are left out; "
+            "`brain recall --hidden` shows them"
+        )
+    if fmt == "detailed":
+        out["confidence"] = {
+            "cover": round(best, 2),
+            "vector": round(vec_top, 3) if vec_top is not None else None,
+            "agree": agree,
+            "unsure": unsure,
+        }
     if graph_info:
         out["claims"] = graph_info.pop("claims")
         out["graph"] = graph_info
@@ -509,7 +561,54 @@ def brain_recall(
             if total
             else "no hits; try fewer or different words, or scope='all'"
         )
+    stage["total"] = _ms(clock)
     return out
+
+
+def _hidden(stores: Sequence[Store]) -> set[str]:
+    """Ids (16) plain recall leaves out: retired in record_meta.md (`retired: <day> <why>`, until
+    a later `retired: no`), and relations whose every claim a person rejected or retracted."""
+    vault = next((s for s in stores if s.name == "vault" and hasattr(s, "meta")), None)
+    out: set[str] = set()
+    if vault is None:
+        return out
+    with contextlib.suppress(OSError):
+        for rid, d in vault.meta().items():
+            if (v := d.get("retired", "").strip()) and not v.startswith("no"):
+                out.add(rid[:16])
+    claims = getattr(vault, "claims", None)
+    if claims is not None:
+        with contextlib.suppress(Exception):  # a claims table that cannot be read hides nothing
+            claims.settle()  # a review line read by this search's sync counts at once
+            for row in claims.db.fetchall(
+                # relations.md lines only: a decision or note whose derived claim was rejected
+                # still says what it said
+                "SELECT ce.record_id FROM claim_evidence ce JOIN claims c ON c.id = ce.claim_id "
+                "WHERE ce.source_id = 'vault:relations.md' "
+                "GROUP BY ce.record_id HAVING SUM(c.lifecycle <> 'rejected') = 0"
+            ):
+                out.add(str(row[0])[:16])
+    return out
+
+
+def _provenance(stores: Sequence[Store], page: list[Hit], results: list[dict[str, Any]]) -> None:
+    """Who asserted a result, on what ground, and when it held, from record_meta.md (0.19.0):
+    said beside the text, so a reader can tell a stated fact from an inference."""
+    vault = next((s for s in stores if s.name == "vault" and hasattr(s, "meta")), None)
+    if vault is None or not page:
+        return
+    try:
+        meta = vault.meta()
+    except OSError:
+        return
+    for (r, _s, _sc), item in zip(page, results, strict=True):
+        d = meta.get(r.id[:16], {})
+        if said := {k: d[k] for k in ("asserted_by", "basis", "valid", "until") if d.get(k)}:
+            item["provenance"] = said
+
+
+def _ms(since: float) -> float:
+    return round((time.perf_counter() - since) * 1000, 1)
 
 
 _full_text = full_text  # the name older callers import

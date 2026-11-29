@@ -47,7 +47,9 @@ class VectorsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model: str = "Qwen/Qwen3-Embedding-0.6B"
-    idle_minutes: float = 5  # how long the worker stays up after a call; 0 = exit after each
+    # how long the worker stays up after a call; 0 = exit after each. 60 since 0.19.0: at 5, 45
+    # of 93 gaps between one owner's recalls outlived it, and a cold start costs ~8 s
+    idle_minutes: float = 60
 
 
 class RootConfig(BaseModel):
@@ -91,6 +93,10 @@ class RecallConfig(BaseModel):
     runner: Literal["api", "claude"] = "api"
     model: str | None = None  # default: judge.JUDGE_MODEL, the small model the eval measured
     judge_timeout: float = 60  # seconds a judge call may take before recall answers without it
+    # always: the model judge reads every first page. low (0.19.0): only when the searches are
+    # unsure (keyword cover under the miss line, no hit, or the keyword and vector nets disagree
+    # on the lead); a confident search answers without the model call
+    judge_when: Literal["always", "low"] = "always"
     # M4: the claims around the entities a question names, as one more net. Opt-in since 0.18:
     # with vectors it solved few multi-hop questions and a blind review preferred recall
     # without it (docs/KNOWLEDGE_PROGRAM_STATUS.md). Off, recall is exactly as in 0.14

@@ -131,6 +131,9 @@ def brain_remember(
         raise ValueError("text must not be empty")
     if any(refuses_write(str(v)) for v in (text, domain, source, mission or "", *extra.values())):
         raise ValueError("text looks like it contains a secret; nothing was written to any store")
+    _check_provenance(extra)
+    if kind == "episode":
+        _check_episode(extra)
     when = when or date.today()
     ordered = sorted(stores, key=lambda s: ORDER.index(s.name) if s.name in ORDER else len(ORDER))
     if kind != "relation":
@@ -164,6 +167,13 @@ def brain_remember(
         # the way to say a line just written replaces another: the same text again, naming it
         if old := extra.get("supersedes", "").strip().lower():
             out.update(_supersede(ordered, match[0].id, old, when))
+        # so is the way to say when it stopped being true, or who says so: kept for the held line
+        said = {k: extra[k] for k in ("valid", "until", "asserted_by", "basis") if extra.get(k)}
+        if said:
+            for s in ordered:
+                if callable(note := getattr(s, "_note_meta", None)):
+                    note(match[0].id, when, said)
+                    out["provenance"] = said
         return out
     if match and verdict == "close":
         # a near line that differs by more than values and a negation may be a correction or
@@ -330,6 +340,49 @@ def _closest(stores: Sequence[Store], kind: Kind, text: str) -> tuple[Record, fl
 
 
 _ID = re.compile(r"[0-9a-f]{16,64}")
+ASSERTED_BY = ("user", "agent", "tool", "document")
+BASIS = ("observed", "stated", "inferred", "hypothesis")
+
+
+OUTCOMES = ("success", "failure", "partial", "unknown")
+JUDGES = ("user", "test", "tool", "agent")
+
+
+def _check_episode(extra: dict[str, str]) -> None:
+    """An episode says how it ended and who says so; checked before any store."""
+    for k, allowed, default in (("outcome", OUTCOMES, "unknown"), ("judged_by", JUDGES, "agent")):
+        v = str(extra.get(k, default)).strip().lower()
+        if v not in allowed:
+            raise ValueError(f"{k} is one of {', '.join(allowed)}, got {v!r}; nothing was written")
+        extra[k] = v
+
+
+def _check_provenance(extra: dict[str, str]) -> None:
+    """valid / until are days (valid may be `always`), until after valid; asserted_by and basis
+    are one of their words. Checked before any store, as a secret is: a bad date in
+    record_meta.md would be read as no date by the claims tier, silently."""
+    days: dict[str, date] = {}
+    for k in ("valid", "until"):
+        if v := str(extra.get(k, "")).strip():
+            if k == "valid" and v == "always":
+                continue
+            try:
+                days[k] = date.fromisoformat(v)
+            except ValueError:
+                raise ValueError(
+                    f"{k} must be YYYY-MM-DD, got {v!r}; nothing was written"
+                ) from None
+            extra[k] = days[k].isoformat()
+    if "valid" in days and "until" in days and days["until"] <= days["valid"]:
+        raise ValueError("until must be after valid; nothing was written")
+    if str(extra.get("valid", "")).strip() == "always" and str(extra.get("until", "")).strip():
+        # a timeless line has no end: the claims tier refuses the pair (model.py)
+        raise ValueError("valid: always takes no until; nothing was written")
+    for k, allowed in (("asserted_by", ASSERTED_BY), ("basis", BASIS)):
+        if (v := str(extra.get(k, "")).strip().lower()) and v not in allowed:
+            raise ValueError(f"{k} is one of {', '.join(allowed)}, got {v!r}; nothing was written")
+        if v:
+            extra[k] = v
 
 
 def _supersede_check(stores: Sequence[Store], old: str) -> dict[str, str]:

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -31,7 +32,7 @@ from pydantic import Field
 from brain_core.agent import Agent
 
 _SESSION_PREFIX = "mcp-"
-_KINDS = "fact|pattern|decision|correction|note|raw|relation|entity"
+_KINDS = "fact|pattern|decision|correction|episode|note|raw|relation|entity"
 
 
 def build_server(agent: Agent) -> FastMCP:
@@ -181,7 +182,13 @@ def build_server(agent: Agent) -> FastMCP:
                 "confidence. correction: title, error, correction, rule, theme. relation: "
                 "subject, predicate, object (or text 'S —[p]→ O'). entity: name, "
                 "entity_type, aliases (comma-separated; a note in vault/entities/ with a "
-                "stable id). note: section."
+                "stable id). note: section. episode (a piece of work and how it ended; text = "
+                "the objective): title, outcome (success|failure|partial|unknown), judged_by "
+                "(user|test|tool|agent: who says so), actions, errors, lesson, evidence. Any "
+                "kind: valid (YYYY-MM-DD it became true, or "
+                "'always'), until (YYYY-MM-DD it stopped), asserted_by (user|agent|tool|"
+                "document), basis (observed|stated|inferred|hypothesis), supersedes (the id of "
+                "a line this one replaces). Give valid/until only when the date is known."
             ),
         ] = None,
     ) -> dict[str, Any]:
@@ -351,7 +358,10 @@ def _timed(agent: Agent, name: str, fn: Callable[[], dict[str, Any]]) -> dict[st
     finally:
         ms = round((time.perf_counter() - t0) * 1000, 1)
         tokens = len(json.dumps(out, default=str)) // 4 if out is not None else 0
-        tags = {"tokens": tokens, "error": err, "session": agent.current_session}
+        tags: dict[str, Any] = {"tokens": tokens, "error": err, "session": agent.current_session}
+        if name == "brain_recall" and agent.last_stages:
+            tags["stages"] = agent.last_stages  # where the time went; numbers, never text
+            agent.last_stages = {}
         with contextlib.suppress(Exception):  # metrics must never break a tool call
             agent.db.execute(
                 "INSERT INTO metrics (metric_name, value, tags) VALUES (?, ?, ?)",
@@ -365,11 +375,29 @@ def run_empty() -> None:
     FastMCP(name="brain-core (no memory in this folder)").run()
 
 
+def warm(agent: Agent) -> threading.Thread | None:
+    """Start the embed worker beside a new server, so the first recall of a session does not
+    wait ~8 s for the model to load (0.19.0). A thread of its own: the server answers at once,
+    and a worker that cannot start is the first recall's to report."""
+    if agent.vectors is None:
+        return None
+    embedder = agent.vectors.embedder
+
+    def run() -> None:
+        with contextlib.suppress(Exception):
+            embedder.embed(["warm up"], "query")
+
+    t = threading.Thread(target=run, name="brain-warm", daemon=True)
+    t.start()
+    return t
+
+
 def run_server(config_path: Path) -> None:
     """Entry point for ``brain serve``: open the agent, run on stdio, close on exit."""
     agent = Agent.from_config(config_path)
     session_id = f"{_SESSION_PREFIX}{uuid.uuid4().hex[:12]}"
     agent.start_session(session_id)
+    warm(agent)
     try:
         build_server(agent).run()  # stdio by default
     finally:

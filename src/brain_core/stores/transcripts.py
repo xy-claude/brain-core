@@ -155,7 +155,9 @@ def _texts(content: Any, own: set[str] | None = None) -> list[str]:
             if body:
                 # masked before the cut: half a credential is below what a pattern sees
                 # (over a window: masking whole tool results made indexing ten times slower)
-                out.append("→ " + redact(str(body)[: _RESULT_CHARS + 8_192])[:_RESULT_CHARS])
+                # a failed call says so: an error and its fix are what a later session looks for
+                mark = "→ [error] " if block.get("is_error") else "→ "
+                out.append(mark + redact(str(body)[: _RESULT_CHARS + 8_192])[:_RESULT_CHARS])
     return out
 
 

@@ -198,6 +198,7 @@ FILES: dict[Kind, str] = {
     "decision": "decisions_log.md",
     "correction": "corrections.md",
     "relation": "relations.md",
+    "episode": "episodes.md",
 }
 META = "record_meta.md"
 _UNMIGRATED = (
@@ -210,6 +211,7 @@ _INDEXED: tuple[Kind, ...] = (
     "pattern",
     "decision",
     "correction",
+    "episode",
     "note",
     "raw",
     "knowledge",
@@ -304,7 +306,20 @@ class VaultStore:
     def _note_meta(self, rid: str, when: date, extra: dict[str, str]) -> None:
         fields = {
             k: " ".join(str(extra[k]).replace("|", "/").split())
-            for k in ("keys", "learned", "source", "mission", "supersedes")
+            # valid / until: when it became and stopped being true, read by the claims tier;
+            # asserted_by / basis: who says so and on what ground (0.19.0)
+            for k in (
+                "keys",
+                "learned",
+                "source",
+                "mission",
+                "supersedes",
+                "valid",
+                "until",
+                "asserted_by",
+                "basis",
+                "retired",
+            )
             if extra.get(k)
         }
         if not fields:
@@ -451,7 +466,11 @@ class VaultStore:
         if kind == "note":
             fallback = _parse_date(Path(rel).stem) or fallback
         # a correction written in the decisions' heading shape is an entry too, not lost fields
-        heads = {"decision": (_DECISION,), "correction": (_CORRECTION, _DECISION)}.get(kind, ())
+        heads = {
+            "decision": (_DECISION,),
+            "correction": (_CORRECTION, _DECISION),
+            "episode": (_DECISION,),
+        }.get(kind, ())
         records: list[Record] = []
         domain = ""
         entry: dict[str, str] | None = None
@@ -606,6 +625,23 @@ class VaultStore:
                 f"**Classification:** {extra.get('classification', 'reversible × low-risk')}\n"
                 f"**Confidence:** {extra.get('confidence', 'medium')}\n"
             )
+            return self._insert_entry(self.root / FILES[kind], kind, title, body, when)
+        if kind == "episode":
+            # what was tried and how it ended, and who says so: an agent's own verdict is the
+            # weakest, and stays marked as such
+            fields = [("Objective", text), ("Outcome", extra.get("outcome", "unknown"))]
+            fields += [("Judged by", extra.get("judged_by", "agent"))]
+            fields += [
+                (label, " ".join(str(extra[k]).split()))
+                for k, label in (
+                    ("actions", "Actions"),
+                    ("errors", "Errors"),
+                    ("lesson", "Lesson"),
+                    ("evidence", "Evidence"),
+                )
+                if extra.get(k)
+            ]
+            body = "".join(f"**{k}:** {v}\n" for k, v in fields)
             return self._insert_entry(self.root / FILES[kind], kind, title, body, when)
         if kind == "correction":
             # the text is always on disk: as the error, or beside one that was passed
@@ -787,7 +823,8 @@ class VaultStore:
         self, path: Path, kind: Kind, title: str, body: str, when: date
     ) -> WriteResult:
         rel = path.relative_to(self.root).as_posix()
-        mark = f"## {when.isoformat()} — " if kind == "decision" else f"### [{when.isoformat()}] "
+        heading = kind in ("decision", "episode")
+        mark = f"## {when.isoformat()} — " if heading else f"### [{when.isoformat()}] "
         with self._locked(path):
             if not path.exists():
                 self._save(path, self._new_file(kind, when, ""), when)
@@ -864,6 +901,7 @@ class VaultStore:
             "pattern": "reference",
             "decision": "log",
             "correction": "log",
+            "episode": "log",
             "note": "session",
         }.get(kind, "reference")
         title = header or f"# {FILES.get(kind, kind).replace('.md', '').replace('_', ' ').title()}"
