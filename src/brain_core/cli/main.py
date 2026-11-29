@@ -952,8 +952,36 @@ def doctor_cmd(
             "the mask knew their format. Changes brain.db only, never a transcript file.",
         ),
     ] = False,
+    usage: Annotated[
+        bool,
+        typer.Option(
+            "--usage",
+            help="How the memory is used in the last 30 days: latency and reply size per tool, "
+            "time per recall stage, misses against repairs, starts against clean ends. Numbers "
+            "only, read from brain.db.",
+        ),
+    ] = False,
 ) -> None:
     """Health check: brain_status in one call (stores, lint, context, session)."""
+    if usage:
+        from brain_core.status import usage as usage_report
+
+        with _open(path) as agent:
+            u = usage_report(agent)
+        typer.echo(f"Usage, last {u['window_days']} days")
+        for name, t in u["tools"].items():
+            typer.echo(
+                f"  {name:15} {t['calls']:>5} calls · {t['p50_ms']:>8} ms p50 · "
+                f"{t['p95_ms']:>8} ms p95 · {t['p50_tokens']:>6} tok p50 · "
+                f"{t['p95_tokens']:>6} tok p95 · {t['errors']} errors"
+            )
+        if s := u["recall_stages_p50_ms"]:
+            typer.echo("  recall stages (ms, p50): " + " · ".join(f"{k} {v}" for k, v in s.items()))
+        typer.echo(
+            f"  misses {u['misses']} · repairs {u['repairs']} · fallbacks {u['degraded']} · "
+            f"sessions {u['session_starts']} started, {u['session_ends']} closed cleanly"
+        )
+        return
     with _open(path) as agent:
         typer.echo(f"Agent: {agent.name}  config: {agent.config_path}")
         st = agent.brain_status()

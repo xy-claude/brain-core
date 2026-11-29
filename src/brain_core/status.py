@@ -375,6 +375,63 @@ def recall_degraded(agent: Agent, days: int = 7) -> dict[str, Any]:
     return out
 
 
+def usage(agent: Agent, days: int = 30) -> dict[str, Any]:
+    """How the memory is used, from the tables every call already writes (0.19.0): per tool the
+    calls, latency and reply size at the median and p95, the median of each recall stage, and
+    the events that say whether the loops close: misses against repairs, starts against clean
+    ends. Numbers only; no question or record text."""
+
+    def pct(xs: list[float], p: float) -> float:
+        xs = sorted(xs)
+        return round(xs[max(0, math.ceil(p * len(xs)) - 1)], 1) if xs else 0.0
+
+    window = (f"-{days} days",)
+    per: dict[str, dict[str, Any]] = {}
+    stages: dict[str, list[float]] = {}
+    for r in agent.db.fetchall(
+        "SELECT metric_name, value, tags FROM metrics WHERE metric_name LIKE 'tool.%' "
+        "AND recorded_at >= datetime('now', ?)",
+        window,
+    ):
+        tags = json.loads(r["tags"] or "{}")
+        d = per.setdefault(r["metric_name"][5:], {"ms": [], "tokens": [], "errors": 0})
+        d["ms"].append(float(r["value"]))
+        d["tokens"].append(float(tags.get("tokens", 0)))
+        d["errors"] += int(tags.get("error", 0))
+        for k, v in (tags.get("stages") or {}).items():
+            if isinstance(v, int | float):
+                stages.setdefault(k, []).append(float(v))
+    tools = {
+        name: {
+            "calls": len(d["ms"]),
+            "p50_ms": pct(d["ms"], 0.5),
+            "p95_ms": pct(d["ms"], 0.95),
+            "p50_tokens": pct(d["tokens"], 0.5),
+            "p95_tokens": pct(d["tokens"], 0.95),
+            "errors": d["errors"],
+        }
+        for name, d in sorted(per.items())
+    }
+    events = {
+        str(r[0]): int(r[1])
+        for r in agent.db.fetchall(
+            "SELECT event_type, count(*) FROM events WHERE occurred_at >= datetime('now', ?) "
+            "GROUP BY event_type",
+            window,
+        )
+    }
+    return {
+        "window_days": days,
+        "tools": tools,
+        "recall_stages_p50_ms": {k: pct(v, 0.5) for k, v in sorted(stages.items())},
+        "misses": events.get("recall_miss", 0),
+        "repairs": events.get("recall_repair", 0),
+        "session_starts": events.get("session_start", 0),
+        "session_ends": events.get("session_end", 0),
+        "degraded": events.get("recall_degraded", 0),
+    }
+
+
 def tool_metrics(agent: Agent, days: int = 30) -> dict[str, Any]:
     """Per-tool calls, runtime, response tokens and errors from `metrics`, with the two
     diagnostics the tool-design guidance names: error rate → clarify descriptions; answers

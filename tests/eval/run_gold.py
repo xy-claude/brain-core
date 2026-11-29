@@ -199,6 +199,7 @@ def _row(
         "ids": [r["id"][:16] for r in out["results"]],
         "tokens": len(json.dumps(out, default=str)) // 4,
         "judged": out.get("judged"),
+        "confidence": out.get("confidence"),
         "stages": dict(stages),
     }
 
