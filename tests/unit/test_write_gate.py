@@ -1,3 +1,4 @@
+# ruff: noqa: E501  (the cases read best one pair to a line)
 """The write gate (0.18.3): a save is skipped only when it says the same words again; a line
 that differs only by values and a negation is a new value under a banner; any other close line
 is written and named, never retired on a guess, and never dropped."""
@@ -6,6 +7,8 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+
+import pytest
 
 from brain_core.agent import Agent
 from brain_core.remember import brain_remember
@@ -165,3 +168,55 @@ def test_the_agent_names_what_a_written_line_replaces(tmp_path: Path) -> None:
         top = hits["results"][0]
         assert "6432" in top["text"] and "superseded" not in top
         assert any(r.get("superseded") for r in hits["results"] if "5432" in r["text"])
+
+
+CHANGES = [
+    ("The staging server does not use Redis for caching", "The staging server does use Redis for caching"),
+    ("The staging server uses Redis for caching", "The staging server does not use Redis for caching"),
+    ("The API is never rate limited for internal callers", "The API is rate limited for internal callers"),
+    ("The build agents run Node 18.17.0 for every job", "The build agents run Node 20.10.0 for every job"),
+    ("The contract with the vendor ends on 2026-12-01", "The contract with the vendor ends on 2027-01-15"),
+    ("The nightly backup of the shop starts at 09:30", "The nightly backup of the shop starts at 10:15"),
+    ("The internal gateway of the office is 10.0.0.5", "The internal gateway of the office is 10.0.1.7"),
+    ("The monthly hosting bill for the shop is 1,200 euros", "The monthly hosting bill for the shop is 2,500 euros"),
+    ("The temperature offset of the lab sensor is -5", "The temperature offset of the lab sensor is 5"),
+    ("Users can't export reports from the dashboard", "Users can export reports from the dashboard"),
+    ("The upload job won't retry a failed upload", "The upload job will retry a failed upload"),
+    ("The staging server doesn\u2019t use Redis for caching", "The staging server uses Redis for caching"),
+    ("Contractors mustn't share the vendor credentials", "Contractors must share the vendor credentials"),
+]  # fmt: skip
+
+CLOSE = [
+    ("Server A of the cluster runs Postgres 16 for billing", "Server B of the cluster runs Postgres 16 for billing"),
+    ("Team A owns the billing service and its alerts", "Team B owns the billing service and its alerts"),
+    ("The rollout follows plan A for every region", "The rollout follows plan B for every region"),
+    ("Alice reports to Bob on the platform team", "Bob reports to Alice on the platform team"),
+    ("Data moves from staging to production nightly", "Data moves from production to staging nightly"),
+    ("Port 80 forwards to 8080 on the edge proxy", "Port 8080 forwards to 80 on the edge proxy"),
+    ("The feature flag for exports is enabled", "The feature flag for exports was enabled"),
+    ("Deploys of the shop happen on Tuesday", "Deploys of the shop happen on Thursday"),
+    ("Server 1 of the cluster listens on port 8001", "Server 2 of the cluster listens on port 8002"),
+    ("The 2025 marketing budget is 40000 dollars", "The 2026 marketing budget is 52000 dollars"),
+    ("The primary database of the shop service listens on port 5432", "The primary database of the ledger service listens on port 5433"),
+    ("The user prefers dark mode in every editor", "User prefers dark mode in every editor"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("old", "new"), CHANGES)
+def test_one_value_or_a_negation_is_a_new_value(old: str, new: str) -> None:
+    v = _vault()
+    brain_remember([v], old, "fact")
+    out = brain_remember([v], new, "fact")
+    assert out["status"] == "written" and "contradiction" in out, out
+    assert out["text"].startswith("**⚠ Fact changed")
+
+
+@pytest.mark.parametrize(("old", "new"), CLOSE)
+def test_anything_else_close_is_written_and_named_never_retired(old: str, new: str) -> None:
+    v = _vault()
+    brain_remember([v], old, "fact")
+    out = brain_remember([v], new, "fact")
+    assert out["status"] == "written", "dropped as a duplicate"
+    assert "contradiction" not in out and not out["text"].startswith("**⚠"), "retired on a guess"
+    assert "possible_change" in out
+    assert "supersedes" not in v.records[-1].extra

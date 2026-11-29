@@ -680,15 +680,31 @@ def _crontab_merge(current: str, name: str, new_lines: list[str]) -> str:
 
 
 def _crontab_dir_live(line: str) -> bool:
-    """Whether the workspace a tagged crontab line runs still exists (its brain.yaml)."""
+    """Whether the workspace a tagged crontab line runs still exists (its brain.yaml). A line
+    that is commented out runs nothing."""
+    if line.lstrip().startswith("#"):
+        return False
     try:
-        args = shlex.split(line.split("#", 1)[0])
+        args = shlex.split(line, comments=True)  # a quoted path keeps its "#"
     except ValueError:
         return True  # unreadable: assume it is someone's
     for i, a in enumerate(args[:-1]):
         if a in ("daily", "weekly"):
             return (Path(args[i + 1]) / "brain.yaml").is_file()
     return True
+
+
+def _runs(line: str, agent_dir: Path) -> bool:
+    """Whether a crontab line runs this workspace, under another spelling of its path."""
+    try:
+        args = shlex.split(line, comments=True)
+    except ValueError:
+        return False
+    return any(
+        _same(args[i + 1], str(agent_dir))
+        for i, a in enumerate(args[:-1])
+        if a in ("daily", "weekly")
+    )
 
 
 def _install_crontab(agent: Agent, agent_dir: Path, brain_bin: str) -> list[str]:
@@ -698,7 +714,12 @@ def _install_crontab(agent: Agent, agent_dir: Path, brain_bin: str) -> list[str]
     current = cp.stdout if cp.returncode == 0 else ""
     tag, mine = f"{CRON_TAG} {agent.name.lower()} ", shlex.quote(str(agent_dir))
     for ln in current.splitlines():
-        if tag in ln and f" {mine} " not in ln and _crontab_dir_live(ln):
+        if (
+            tag in ln
+            and f" {mine} " not in ln
+            and _crontab_dir_live(ln)
+            and not _runs(ln, agent_dir)
+        ):
             raise RuntimeError(
                 f"the crontab line {ln.strip()!r} runs another workspace of the same `name:`: "
                 "give this one its own name in brain.yaml"
@@ -895,7 +916,7 @@ def install(
         # the label is the name: a job of another workspace with this name would be replaced
         other = _plist_dir(launch_dir / f"{label}.plist")
         # a job left by a workspace that is gone (moved, deleted) is replaced; a live one is not
-        if other and other != agent_dir.resolve() and (other / "brain.yaml").is_file():
+        if other and not _same(str(other), str(agent_dir)) and (other / "brain.yaml").is_file():
             raise RuntimeError(
                 f"{launch_dir / f'{label}.plist'} runs the workspace at {other}, which has the "
                 "same `name:`: give this one its own name in brain.yaml"

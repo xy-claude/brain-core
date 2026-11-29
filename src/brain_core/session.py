@@ -441,6 +441,8 @@ def _put(
     if top not in Path(os.path.abspath(path)).parents:
         # a configured name like ../x or /abs/x would write outside the vault (0.18.3)
         return f"refused: {rel} is not inside the vault; fix session.* in brain.yaml"
+    if path.is_symlink():
+        path = path.resolve()  # the owner's link stays a link: the file it names is written
     if path.exists() and (keep or keep is None):  # one generation back, as mental models keep
         # surrogateescape: a stray byte in the file is in the copy as it was. `None`: the
         # usual copy holds the last good state and is left alone, so the text goes beside it

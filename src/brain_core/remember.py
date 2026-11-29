@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+from collections import Counter
 from collections.abc import Sequence
 from datetime import date
 from typing import Any
@@ -55,6 +56,9 @@ _POLARITY = frozenset(
         "hasnt",
         "havent",
         "hadnt",
+        "mustnt",
+        "neednt",
+        "shant",
     ]
 )
 # a weekday or a month is a value, as a number is ("standup moved from Tuesday to Thursday").
@@ -83,27 +87,16 @@ _CALENDAR = frozenset(
 )
 # a negation brings its auxiliary along ("uses" → "does not use", "can't" → "can"): the
 # auxiliary says nothing on its own
-_AUXILIARY = frozenset(
+# words that carry nothing a change could turn on: an auxiliary or modal brought in by a
+# negation ("uses" → "does not use", "can't" → "can"), and the definite article. Not "a": in
+# "plan A" it is the thing named
+_NEUTRAL = frozenset(
     [
-        "do",
-        "does",
-        "doe",
-        "did",
-        "can",
-        "will",
-        "would",
-        "should",
-        "could",
-        "has",
-        "have",
-        "had",
-        "shall",
-        "must",
-        "may",
-        "might",
+        "do", "does", "did", "can", "will", "would", "should", "could", "has", "have", "had",
+        "shall", "must", "may", "might", "the", "an",
     ]
-)
-_SEQ = re.compile(r"[^\W_]+")  # every word in order, stopwords and one-letter words too
+)  # fmt: skip
+_EDGE = ".,;:!?()[]{}\"'*_`"  # cut from a word's ends, never from inside it
 _NUM = re.compile(r"\d[\d.,:/-]*")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TITLE = re.compile(r"^\*\*[^*]+\*\* — ")  # as VaultStore writes a titled pattern
@@ -327,6 +320,14 @@ def _supersede(stores: Sequence[Store], new: str, old: str, when: date) -> dict[
         return {"supersedes_refused": f"{old[:40]!r} is not a record id (16 hex characters)"}
     if old[:16] == new[:16]:
         return {"supersedes_refused": "a line cannot replace itself"}
+    index = next((i for s in stores if (i := getattr(s, "index", None)) is not None), None)
+    db = getattr(index, "db", None)
+    if (
+        db is not None
+        and db.fetchone("SELECT 1 FROM records_fts WHERE rid LIKE ? LIMIT 1", (old[:16] + "%",))
+        is None
+    ):
+        return {"supersedes_refused": f"{old[:16]} names no record held here"}
     done, failed = [], []
     for s in stores:
         if callable(sup := getattr(s, "supersede", None)):
@@ -343,40 +344,53 @@ def _supersede(stores: Sequence[Store], new: str, old: str, when: date) -> dict[
 
 
 def _verdict(text: str, old: Record, j: float, kind: Kind) -> str | None:
-    """How a save stands to the closest held line: `same` (the same words: a duplicate),
-    `change` (differs only by values and negations: a new value of it, under a banner),
-    `close` (near, but it may be another thing: written, and said), or None."""
+    """How a save stands to the closest held line: `same` (the same words in the same order:
+    a duplicate), `change` (it differs only by one value swapped for one, and by negations:
+    a new value of it, under a banner), `close` (near, but it may be another thing or a
+    restatement: written, and said), or None. `j` is the token Jaccard that chose the line."""
     held = core(old.text, kind)
-    # the same words in the same order: a token set drops "A" in "plan A", the "is" of "was
-    # enabled" and the order of "Alice reports to Bob"
-    if _SEQ.findall(text.lower()) == _SEQ.findall(held.lower()):
+    new, was = _words(text), _words(held)
+    if new == was:
         return "same"
-    new, was = tokens(text), tokens(held)
-    both = new & was
-    words = {
-        t
-        for t in new ^ was
-        if not _value(t)
-        and t not in _AUXILIARY
-        and not (t.endswith("s") and t[:-1] in both)  # "uses" beside a held "use"
-    }
-    # values are read off every word, one-letter ones too ("server 1" against "server 2")
-    seq_new, seq_was = set(_SEQ.findall(text.lower())), set(_SEQ.findall(held.lower()))
-    values = (
-        {w for w in seq_new - seq_was if _value(w)},
-        {w for w in seq_was - seq_new if _value(w)},
-    )
-    # a new value of the same thing: one value swapped for one, or none (a negation, a word
-    # order). A weekday, a month or a second value may name another thing ("Monday's hours",
-    # "server 1 on 8001"), so those are said, never retired on a guess
-    one = all(len(side) <= 1 for side in values)
-    calendar = any(w in _CALENDAR for side in values for w in side)
-    if j >= CONTRADICTION and words <= _POLARITY and one and not calendar:
+    added, removed = Counter(new) - Counter(was), Counter(was) - Counter(new)
+    for t in list(added):  # "uses" against a held "use": one verb, not two words
+        for u in (t + "s", t[:-1] if t.endswith("s") else ""):
+            if u and removed.get(u):
+                added[t] -= 1
+                removed[u] -= 1
+    added, removed = +added, +removed
+    words = {t for t in (*added, *removed) if not _value(t) and t not in _NEUTRAL}
+    values = ({t for t in added if _value(t)}, {t for t in removed if _value(t)})
+    # a new value of the same thing: one value swapped for at most one, and negations. Any other
+    # word ("Server A" / "Server B"), a second value ("server 1 on 8001"), a weekday or a month
+    # may name another thing, so those are said, never retired on a guess
+    calendar = any(t in _CALENDAR for side in values for t in side)
+    single = all(len(side) <= 1 for side in values)
+    if (
+        j >= CONTRADICTION
+        and not calendar
+        and single
+        and words <= _POLARITY
+        and (any(values) or words)
+    ):
         return "change"
-    valued = any(values)
-    if j >= DUPLICATE or (j >= CONTRADICTION and (valued or _numbers(text) != _numbers(held))):
+    if j >= DUPLICATE or (j >= CONTRADICTION and (any(values) or words)):
         return "close"
     return None
+
+
+def _words(text: str) -> list[str]:
+    """The line's words in order, lower case, punctuation cut from their ends only: a version
+    (18.17.0), a date, a time (09:30), an address, an amount (1,200) and a sign (-5) stay one
+    word; an apostrophe, straight or curly, is dropped, so "doesn't" is `doesnt`."""
+    out = []
+    for w in text.lower().replace("\u2019", "'").split():
+        w = w.strip(_EDGE).replace("'", "")
+        if w.startswith("-") and not w[1:2].isdigit():
+            w = w.lstrip("-")
+        if w:
+            out.append(w)
+    return out
 
 
 def _value(t: str) -> bool:

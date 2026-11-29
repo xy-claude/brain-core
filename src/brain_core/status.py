@@ -238,7 +238,8 @@ def backup_stale(agent: Agent, journal: dict[str, Any]) -> str:
         journal["backup"] = None
         return (
             f"this workspace's journal is not backed up: its backup folder holds the copies of "
-            f"the workspace at {other}, which has the same `name:`. Give this one its own name"
+            f"the workspace at {other}, which has the same `name:`. Give this one its own name; "
+            f"or, if that workspace moved here, delete the {cron.OWNER} file in that folder"
         )
     try:
         newest = cron.newest_journal_backup(agent)

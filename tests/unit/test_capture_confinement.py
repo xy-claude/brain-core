@@ -89,7 +89,7 @@ def test_a_local_or_private_url_is_refused(
 
 
 def test_private_urls_can_be_allowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(d, "_http", lambda url, timeout=30: "<html><p>x</p></html>")
+    monkeypatch.setattr(d, "_http", lambda url, **k: "<html><p>x</p></html>")
     monkeypatch.setattr(d, "_defuddle", lambda page: ("word " * 250, {"title": "t"}))
     with _agent(tmp_path, "capture:\n  private_urls: true\n") as a:
         assert a.brain_distill("http://127.0.0.1:8080/doc")["status"] == "written"
@@ -112,7 +112,7 @@ def test_defuddle_reads_the_fetched_page_not_the_url(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[str] = []
-    monkeypatch.setattr(d, "_http", lambda url, timeout=30: "<html><p>hello</p></html>")
+    monkeypatch.setattr(d, "_http", lambda url, **k: "<html><p>hello</p></html>")
 
     def parse(source: str) -> tuple[str, dict[str, str]]:
         seen.append(source)

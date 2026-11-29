@@ -17,6 +17,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -75,7 +76,7 @@ def brain_distill(
                 f"{host} is a local or private address: brain_distill reads only public pages "
                 "(capture.private_urls: true in brain.yaml allows them); nothing was fetched"
             )
-        body, got, note = _capture_url(source)
+        body, got, note = _capture_url(source, agent.config.capture.private_urls)
         meta = {**got, **{k: v for k, v in meta.items() if v}}
     else:
         path = allowed_file(agent, vault, source)
@@ -125,7 +126,9 @@ def allowed_file(agent: Agent, vault: VaultStore, source: str) -> Path:
     path = Path(source).expanduser()
     home = agent.config_path.parent if agent.config_path else Path.cwd()
     roots = [home, vault.root, *(Path(a).expanduser() for a in agent.config.capture.allow)]
-    _inside(path, Path(os.path.abspath(path)), [Path(os.path.abspath(r)) for r in roots])
+    # the roots in both spellings: ~/Downloads may be a link to another volume, /tmp is /private/tmp
+    spelled = [Path(os.path.abspath(r)) for r in roots] + [r.resolve() for r in roots]
+    _inside(path, Path(os.path.abspath(path)), spelled)
     if not path.exists():
         raise ValueError(f"no such file: {path}")
     return _inside(path, path.resolve(), [r.resolve() for r in roots])
@@ -158,7 +161,8 @@ def private_host(url: str) -> str:
         # `127.0.0.1\@example.com` is example.com to Python and 127.0.0.1 to a browser engine;
         # an escaped host (loc%61lhost) is decoded by some fetchers and not others
         return parts.netloc[:80] or url[:80]
-    host = (parts.hostname or "").lower().rstrip(".")
+    # NFKC first: a fullwidth or circled spelling of 127.0.0.1 or localhost is the same host to IDNA
+    host = unicodedata.normalize("NFKC", parts.hostname or "").lower().rstrip(".")
     if not host:
         return url[:80]
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
@@ -170,7 +174,8 @@ def private_host(url: str) -> str:
         return ""
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
-    return "" if ip.is_global else host  # not global: private, shared (100.64/10), loopback, ...
+    # not global: private, shared (100.64/10), loopback, link-local, reserved; and multicast
+    return "" if ip.is_global and not ip.is_multicast else host
 
 
 def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -187,7 +192,8 @@ def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
 
 
 class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirect is a new request: to a local or private address it is refused like one."""
+    """A redirect is a new request: to a local or private address it is refused like one
+    (unless `capture.private_urls`, which allows the first request too)."""
 
     def redirect_request(
         self,
@@ -204,12 +210,13 @@ class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_CheckedRedirect)
+_OPEN = urllib.request.build_opener()  # capture.private_urls: true
 
 
 # ── capture paths ─────────────────────────────────────────────────────────────
 
 
-def _capture_url(url: str) -> tuple[str, dict[str, str], str]:
+def _capture_url(url: str, private: bool = False) -> tuple[str, dict[str, str], str]:
     if m := _GITHUB.match(url):
         return _github(m.group(1), m.group(2).removesuffix(".git"))
     if m := _YOUTUBE.match(url):
@@ -222,10 +229,22 @@ def _capture_url(url: str) -> tuple[str, dict[str, str], str]:
         )
     # one fetch, through the opener that checks every redirect; defuddle reads the saved page
     # and never goes to the network itself (its own fetch would follow any redirect)
-    raw = _http(url)
+    try:
+        raw = _http(url, private=private)
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        why = getattr(e, "code", None) or getattr(e, "reason", None) or type(e).__name__
+        return (
+            "",
+            {"source": url},
+            (
+                f"the page could not be fetched ({why}): read it in a browser and call again "
+                "with text="
+            ),
+        )
     with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "page.html"
-        page.write_text(raw, encoding="utf-8")
+        # the page's own address, so defuddle keeps relative links whole
+        page.write_text(f'<base href="{html.escape(url, quote=True)}">\n{raw}', encoding="utf-8")
         body, meta = _defuddle(str(page))
     if body and len(body.split()) >= MIN_WORDS:
         return body, {"source": url, **meta}, ""
@@ -369,12 +388,16 @@ def _pdf_stub(vault: VaultStore, data: bytes, stem: str) -> tuple[str, str]:
     )
 
 
-def _http(url: str, timeout: float = 30) -> str:
+def _http(url: str, timeout: float = 30, private: bool = False) -> str:
     req = urllib.request.Request(
         url, headers={"User-Agent": "brain-core/0.2 (+https://github.com/xy-claude/brain-core)"}
     )
-    with _OPENER.open(req, timeout=timeout) as r:
-        return str(r.read().decode("utf-8", errors="replace"))
+    with (_OPEN if private else _OPENER).open(req, timeout=timeout) as r:
+        charset, data = r.headers.get_content_charset() or "utf-8", r.read()
+    try:
+        return str(data.decode(charset, errors="replace"))
+    except LookupError:  # a charset Python does not know
+        return str(data.decode("utf-8", errors="replace"))
 
 
 def _first(rx: re.Pattern[str], s: str) -> str:

@@ -160,12 +160,13 @@ def _texts(content: Any, own: set[str] | None = None) -> list[str]:
 
 
 # the top-level keys that mark a reply of each of the five tools
+# (every key of a reply, so another tool's result that shares a few is kept)
 _REPLY_KEYS = (
-    {"query", "stores", "results"},  # brain_recall
-    {"kind", "text", "layers"},  # brain_remember
-    {"session_id", "date", "recovery"},  # brain_session
-    {"agent", "ok", "stores"},  # brain_status
-    {"status", "path", "sha256"},  # brain_distill
+    {"query", "scope", "stores", "total", "results"},  # brain_recall
+    {"kind", "text", "layers", "id", "status"},  # brain_remember
+    {"session_id", "date", "recovery", "brief", "executive_state"},  # brain_session start
+    {"agent", "ok", "stores", "context", "session"},  # brain_status
+    {"status", "path", "sha256", "words", "source", "title"},  # brain_distill
 )
 
 
