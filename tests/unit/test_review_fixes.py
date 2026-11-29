@@ -6,6 +6,7 @@ the shell does."""
 from __future__ import annotations
 
 import json
+import sys
 import urllib.error
 from pathlib import Path
 from typing import Any
@@ -100,6 +101,9 @@ def test_another_tools_result_with_a_few_of_the_keys_is_kept(tmp_path: Path) -> 
     assert any("uploaded" in t for t in texts)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="crontab is the Linux path; Windows uses Task Scheduler"
+)
 def test_crontab_lines_are_read_as_the_shell_reads_them(tmp_path: Path) -> None:
     gone = tmp_path / "C#" / "ws"
     assert not cron._crontab_dir_live(
