@@ -353,7 +353,9 @@ def test_remember_guards_the_domain_and_masks_what_it_quotes(tmp_path: Path) -> 
         # a line SQLite kept from before the pattern knew its shape, then its value changes
         agent.stores[0].write("fact", f"The staging admin password: {PW} expires in 30 days")
         out = agent.brain_remember("The staging admin password expires in 45 days", "fact")
-        assert "contradiction" in out and PW not in json.dumps(out)
+        # the old line differs by two values (the password and 30), so since 0.18.3 it is
+        # named as a possible change, not bannered: either way the quote is masked
+        assert ("contradiction" in out or "possible_change" in out) and PW not in json.dumps(out)
         rows = agent.db.fetchall("SELECT content FROM facts")
         assert sum(PW in r["content"] for r in rows) == 1, "the banner did not copy it"
 

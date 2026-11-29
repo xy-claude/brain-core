@@ -81,8 +81,29 @@ _CALENDAR = frozenset(
         "december",
     ]
 )
-# a negation brings its auxiliary along ("uses" → "does not use"): the auxiliary says nothing
-_AUXILIARY = frozenset(["do", "does", "doe", "did"])
+# a negation brings its auxiliary along ("uses" → "does not use", "can't" → "can"): the
+# auxiliary says nothing on its own
+_AUXILIARY = frozenset(
+    [
+        "do",
+        "does",
+        "doe",
+        "did",
+        "can",
+        "will",
+        "would",
+        "should",
+        "could",
+        "has",
+        "have",
+        "had",
+        "shall",
+        "must",
+        "may",
+        "might",
+    ]
+)
+_SEQ = re.compile(r"[^\W_]+")  # every word in order, stopwords and one-letter words too
 _NUM = re.compile(r"\d[\d.,:/-]*")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TITLE = re.compile(r"^\*\*[^*]+\*\* — ")  # as VaultStore writes a titled pattern
@@ -145,11 +166,8 @@ def brain_remember(
     if match and verdict == "same" and not force:
         out.update(id=match[0].id, status="duplicate", duplicate_of=_brief(match[0]))
         # the way to say a line just written replaces another: the same text again, naming it
-        if old := extra.get("supersedes", "").strip():
-            for s in ordered:
-                if callable(sup := getattr(s, "supersede", None)):
-                    sup(match[0].id, old, when)
-            out["supersedes"] = old[:16]
+        if old := extra.get("supersedes", "").strip().lower():
+            out.update(_supersede(ordered, match[0].id, old, when))
         return out
     if match and verdict == "close":
         # a near line that differs by more than values and a negation may be a correction or
@@ -300,28 +318,69 @@ def _closest(stores: Sequence[Store], kind: Kind, text: str) -> tuple[Record, fl
     return best
 
 
+_ID = re.compile(r"[0-9a-f]{16,64}")
+
+
+def _supersede(stores: Sequence[Store], new: str, old: str, when: date) -> dict[str, str]:
+    """Record that the held line `new` replaces `old`, in each store that keeps such links."""
+    if not _ID.fullmatch(old):
+        return {"supersedes_refused": f"{old[:40]!r} is not a record id (16 hex characters)"}
+    if old[:16] == new[:16]:
+        return {"supersedes_refused": "a line cannot replace itself"}
+    done, failed = [], []
+    for s in stores:
+        if callable(sup := getattr(s, "supersede", None)):
+            try:
+                sup(new, old, when)
+                done.append(s.name)
+            except Exception as e:  # a failed layer is reported, never swallowed
+                failed.append(f"{s.name}: {type(e).__name__}")
+    if failed:
+        return {"supersedes_failed": "; ".join(failed)}
+    if not done:
+        return {"supersedes_refused": "no store here keeps replacement links (it needs a vault)"}
+    return {"supersedes": old[:16]}
+
+
 def _verdict(text: str, old: Record, j: float, kind: Kind) -> str | None:
     """How a save stands to the closest held line: `same` (the same words: a duplicate),
     `change` (differs only by values and negations: a new value of it, under a banner),
     `close` (near, but it may be another thing: written, and said), or None."""
     held = core(old.text, kind)
-    new, was = tokens(text), tokens(held)
-    if new == was and _numbers(text) == _numbers(held):
+    # the same words in the same order: a token set drops "A" in "plan A", the "is" of "was
+    # enabled" and the order of "Alice reports to Bob"
+    if _SEQ.findall(text.lower()) == _SEQ.findall(held.lower()):
         return "same"
+    new, was = tokens(text), tokens(held)
     both = new & was
     words = {
         t
         for t in new ^ was
-        if not any(c.isdigit() for c in t)
-        and t not in _CALENDAR
+        if not _value(t)
         and t not in _AUXILIARY
         and not (t.endswith("s") and t[:-1] in both)  # "uses" beside a held "use"
     }
-    if j >= CONTRADICTION and words <= _POLARITY:
+    # values are read off every word, one-letter ones too ("server 1" against "server 2")
+    seq_new, seq_was = set(_SEQ.findall(text.lower())), set(_SEQ.findall(held.lower()))
+    values = (
+        {w for w in seq_new - seq_was if _value(w)},
+        {w for w in seq_was - seq_new if _value(w)},
+    )
+    # a new value of the same thing: one value swapped for one, or none (a negation, a word
+    # order). A weekday, a month or a second value may name another thing ("Monday's hours",
+    # "server 1 on 8001"), so those are said, never retired on a guess
+    one = all(len(side) <= 1 for side in values)
+    calendar = any(w in _CALENDAR for side in values for w in side)
+    if j >= CONTRADICTION and words <= _POLARITY and one and not calendar:
         return "change"
-    if j >= DUPLICATE or (j >= CONTRADICTION and _numbers(text) != _numbers(held)):
+    valued = any(values)
+    if j >= DUPLICATE or (j >= CONTRADICTION and (valued or _numbers(text) != _numbers(held))):
         return "close"
     return None
+
+
+def _value(t: str) -> bool:
+    return any(c.isdigit() for c in t) or t in _CALENDAR
 
 
 def core(text: str, kind: Kind = "fact") -> str:

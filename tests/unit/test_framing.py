@@ -62,3 +62,26 @@ def test_replies_of_brain_tools_are_not_indexed_back(tmp_path: Path) -> None:
     assert any("LISTED" in t for t in texts), texts
     assert not any("RECALLED" in t for t in texts), "a recall reply came back as evidence"
     assert any("which port" in t for t in texts), "the call itself is still on record"
+
+
+def test_a_brain_reply_indexed_in_a_later_run_is_still_left_out(tmp_path: Path) -> None:
+    root, cwd = tmp_path / "projects", tmp_path / "ws"
+    cwd.mkdir()
+    folder = project_dir(root, cwd)
+    folder.mkdir(parents=True)
+    call = {"type": "assistant", "uuid": "a1", "sessionId": "s", "timestamp": "t", "message": {
+        "content": [{"type": "tool_use", "id": "tu1", "name": "mcp__brain-core__brain_recall",
+                     "input": {"query": "which port"}}]}}  # fmt: skip
+    reply = json.dumps({"query": "which port", "scope": "all", "stores": {}, "total": 1,
+                        "results": [{"text": "RECALLED port 7001"}]})  # fmt: skip
+    result = {"type": "user", "uuid": "u1", "sessionId": "s", "timestamp": "t", "message": {
+        "content": [{"type": "tool_result", "tool_use_id": "tu1", "content": reply}]}}  # fmt: skip
+    t = folder / "s.jsonl"
+    with Database.connect(tmp_path / "brain.db") as db:
+        migrate(db)
+        t.write_text(json.dumps(call) + "\n")
+        index(db, root, cwd)  # the call, in one run
+        t.write_text(json.dumps(call) + "\n" + json.dumps(result) + "\n")
+        index(db, root, cwd)  # its result, in the next
+        texts = [r[0] for r in db.fetchall("SELECT text FROM transcripts")]
+    assert not any("RECALLED" in x for x in texts), texts

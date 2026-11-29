@@ -68,6 +68,15 @@ def test_a_folder_in_capture_allow_is_read(tmp_path: Path) -> None:
         "http://10.0.0.5/admin",
         "http://[::1]/",
         "http://printer.local/",
+        "http://127.1:8888/",
+        "http://2130706433/",
+        "http://0x7f000001/",
+        "http://0/",
+        "http://0177.0.0.1/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://100.100.100.200/",
+        "http://127.0.0.1\\@example.com/",
+        "http://loc%61lhost/",
     ],
 )
 def test_a_local_or_private_url_is_refused(
@@ -80,7 +89,41 @@ def test_a_local_or_private_url_is_refused(
 
 
 def test_private_urls_can_be_allowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(d, "_defuddle", lambda url: ("word " * 250, {"title": "t"}))
+    monkeypatch.setattr(d, "_http", lambda url, timeout=30: "<html><p>x</p></html>")
+    monkeypatch.setattr(d, "_defuddle", lambda page: ("word " * 250, {"title": "t"}))
     with _agent(tmp_path, "capture:\n  private_urls: true\n") as a:
         assert a.brain_distill("http://127.0.0.1:8080/doc")["status"] == "written"
     assert d.private_host("https://example.com/x") == ""
+
+
+def test_a_redirect_to_a_private_address_is_refused() -> None:
+    import urllib.error
+    import urllib.request
+
+    handler = d._CheckedRedirect()
+    req = urllib.request.Request("https://example.com/r")
+    with pytest.raises(urllib.error.URLError, match="redirect"):
+        handler.redirect_request(req, None, 302, "Found", {}, "http://127.0.0.1:8888/v1/banks")
+    ok = handler.redirect_request(req, None, 302, "Found", {}, "https://example.org/page")
+    assert ok is not None and ok.full_url == "https://example.org/page"
+
+
+def test_defuddle_reads_the_fetched_page_not_the_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(d, "_http", lambda url, timeout=30: "<html><p>hello</p></html>")
+
+    def parse(source: str) -> tuple[str, dict[str, str]]:
+        seen.append(source)
+        return "word " * 250, {}
+
+    monkeypatch.setattr(d, "_defuddle", parse)
+    with _agent(tmp_path) as a:
+        assert a.brain_distill("https://example.com/post")["status"] == "written"
+    assert seen and seen[0].endswith("page.html") and not seen[0].startswith("http")
+
+
+def test_a_path_outside_is_refused_before_the_disk_is_asked(tmp_path: Path) -> None:
+    with _agent(tmp_path) as a, pytest.raises(ValueError, match="outside the workspace"):
+        a.brain_distill(str(tmp_path / "nowhere" / "missing.md"))  # not "no such file"

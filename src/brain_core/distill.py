@@ -11,8 +11,10 @@ from __future__ import annotations
 import html
 import ipaddress
 import json
+import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import urllib.error
@@ -117,15 +119,20 @@ def brain_distill(
 
 
 def allowed_file(agent: Agent, vault: VaultStore, source: str) -> Path:
-    """The local file `source` names, when capture may read it (`CaptureConfig`)."""
+    """The local file `source` names, when capture may read it (`CaptureConfig`). The path is
+    checked as written before anything on disk is touched (on Windows a \\\\host\\share path
+    opens a network session), then again once links are followed."""
     path = Path(source).expanduser()
-    if not path.exists():
-        raise ValueError(f"no such file: {path}")
-    real = path.resolve()
     home = agent.config_path.parent if agent.config_path else Path.cwd()
     roots = [home, vault.root, *(Path(a).expanduser() for a in agent.config.capture.allow)]
-    for root in roots:
-        top = root.resolve()
+    _inside(path, Path(os.path.abspath(path)), [Path(os.path.abspath(r)) for r in roots])
+    if not path.exists():
+        raise ValueError(f"no such file: {path}")
+    return _inside(path, path.resolve(), [r.resolve() for r in roots])
+
+
+def _inside(path: Path, real: Path, roots: list[Path]) -> Path:
+    for top in roots:
         if real != top and top not in real.parents:
             continue
         # below an allowed folder, not above it: a workspace may itself sit in a hidden one
@@ -142,18 +149,61 @@ def allowed_file(agent: Agent, vault: VaultStore, source: str) -> Path:
 
 
 def private_host(url: str) -> str:
-    """The host of `url` when it names this machine or a private network, else ""."""
-    host = (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")
+    """The host of `url` when it is not a public one: this machine, a private or shared
+    network, or a form parsers read differently, else ""."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        return url[:80]
+    if "\\" in url or "%" in parts.netloc:
+        # `127.0.0.1\@example.com` is example.com to Python and 127.0.0.1 to a browser engine;
+        # an escaped host (loc%61lhost) is decoded by some fetchers and not others
+        return parts.netloc[:80] or url[:80]
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not host:
+        return url[:80]
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
         return host
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
+    ip = _address(host)
+    if ip is None:
         # shortcut: a public name that resolves to a private address passes; resolving here
         # would put DNS on every capture and in the tests. Resolve first if that case matters
         return ""
-    bad = ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-    return host if bad or ip.is_unspecified or ip.is_multicast else ""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return "" if ip.is_global else host  # not global: private, shared (100.64/10), loopback, ...
+
+
+def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """`host` as an address, in every form a fetcher accepts: 127.1, 2130706433, 0x7f000001
+    and 0177.0.0.1 are all 127.0.0.1 to inet_aton and to browsers."""
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    try:
+        return ipaddress.IPv4Address(socket.inet_aton(host))
+    except OSError:
+        return None
+
+
+class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is a new request: to a local or private address it is refused like one."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if host := private_host(newurl):
+            raise urllib.error.URLError(f"redirect to a local or private address refused: {host}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_CheckedRedirect)
 
 
 # ── capture paths ─────────────────────────────────────────────────────────────
@@ -170,10 +220,15 @@ def _capture_url(url: str) -> tuple[str, dict[str, str], str]:
             {"source": url, "title": url.rsplit("/", 1)[-1]},
             "PDF URL: download it and pass the file path",
         )
-    body, meta = _defuddle(url)
+    # one fetch, through the opener that checks every redirect; defuddle reads the saved page
+    # and never goes to the network itself (its own fetch would follow any redirect)
+    raw = _http(url)
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(tmp) / "page.html"
+        page.write_text(raw, encoding="utf-8")
+        body, meta = _defuddle(str(page))
     if body and len(body.split()) >= MIN_WORDS:
         return body, {"source": url, **meta}, ""
-    raw = _http(url)
     meta2 = {
         "title": _first(_TITLE, raw),
         "author": _first(_AUTHOR, raw),
@@ -190,7 +245,9 @@ def _capture_url(url: str) -> tuple[str, dict[str, str], str]:
     )
 
 
-def _defuddle(url: str) -> tuple[str, dict[str, str]]:
+def _defuddle(source: str) -> tuple[str, dict[str, str]]:
+    """Defuddle's markdown and metadata for `source`, a saved HTML file."""
+    url = source
     if not shutil.which("npx"):
         return "", {}
     try:
@@ -316,7 +373,7 @@ def _http(url: str, timeout: float = 30) -> str:
     req = urllib.request.Request(
         url, headers={"User-Agent": "brain-core/0.2 (+https://github.com/xy-claude/brain-core)"}
     )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _OPENER.open(req, timeout=timeout) as r:
         return str(r.read().decode("utf-8", errors="replace"))
 
 

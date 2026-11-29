@@ -150,11 +150,36 @@ def _texts(content: Any, own: set[str] | None = None) -> list[str]:
             body = block.get("content")
             if isinstance(body, list):
                 body = " ".join(str(b.get("text") or "") for b in body if isinstance(b, dict))
+            if body and _brain_reply(str(body)):
+                continue  # the call was indexed in an earlier run, so its id is not known here
             if body:
                 # masked before the cut: half a credential is below what a pattern sees
                 # (over a window: masking whole tool results made indexing ten times slower)
                 out.append("→ " + redact(str(body)[: _RESULT_CHARS + 8_192])[:_RESULT_CHARS])
     return out
+
+
+# the top-level keys that mark a reply of each of the five tools
+_REPLY_KEYS = (
+    {"query", "stores", "results"},  # brain_recall
+    {"kind", "text", "layers"},  # brain_remember
+    {"session_id", "date", "recovery"},  # brain_session
+    {"agent", "ok", "stores"},  # brain_status
+    {"status", "path", "sha256"},  # brain_distill
+)
+
+
+def _brain_reply(body: str) -> bool:
+    """Whether a tool result is a reply of brain-core's own tools, by its shape: the call and
+    its result can land in two indexing runs, and the call's id is not kept between them."""
+    head = body.lstrip()
+    if not head.startswith("{"):
+        return False
+    try:
+        obj = json.loads(head)
+    except ValueError:
+        return False
+    return isinstance(obj, dict) and any(keys <= obj.keys() for keys in _REPLY_KEYS)
 
 
 class TranscriptStore:

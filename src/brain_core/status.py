@@ -234,6 +234,12 @@ def backup_stale(agent: Agent, journal: dict[str, Any]) -> str:
     gives back, and its copies stopped for six days unseen once (2026-11-23 to 11-29)."""
     from brain_core import cron  # local: cron imports this module
 
+    if other := cron.backup_owner(agent):
+        journal["backup"] = None
+        return (
+            f"this workspace's journal is not backed up: its backup folder holds the copies of "
+            f"the workspace at {other}, which has the same `name:`. Give this one its own name"
+        )
     try:
         newest = cron.newest_journal_backup(agent)
     except OSError as e:

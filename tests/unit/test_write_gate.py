@@ -63,11 +63,78 @@ def test_alike_facts_about_two_systems_are_both_kept_current() -> None:
     assert out["possible_change"]["id"][:16] in out["possible_change"]["note"]
 
 
-def test_a_changed_weekday_is_a_new_value() -> None:
+def test_a_changed_weekday_is_named_not_retired() -> None:
+    # a weekday can be the new value (standup moved) or name another thing (Monday's hours)
     v = _vault()
     brain_remember([v], "The team standup for the mobile app happens every Tuesday", "fact")
     out = brain_remember([v], "The team standup for the mobile app happens every Thursday", "fact")
+    assert "possible_change" in out and "contradiction" not in out and len(v.records) == 2
+    brain_remember([v], "Office hours on Monday are remote for the whole support team", "fact")
+    out = brain_remember(
+        [v], "Office hours on Friday are remote for the whole support team", "fact"
+    )
+    assert "contradiction" not in out, "Monday's line was retired by Friday's"
+
+
+def test_the_same_words_in_another_order_or_with_short_words_are_not_duplicates() -> None:
+    pairs = [
+        (
+            "The rollout follows plan A for every region",
+            "The rollout follows plan B for every region",
+        ),
+        ("Alice reports to Bob on the platform team", "Bob reports to Alice on the platform team"),
+        ("The feature flag for exports is enabled", "The feature flag for exports was enabled"),
+        (
+            "Data moves from staging to production nightly",
+            "Data moves from production to staging nightly",
+        ),
+        (
+            "Port 80 forwards to 8080 on the edge proxy",
+            "Port 8080 forwards to 80 on the edge proxy",
+        ),
+    ]
+    for old, new in pairs:
+        v = _vault()
+        brain_remember([v], old, "fact")
+        out = brain_remember([v], new, "fact")
+        assert out["status"] == "written", f"dropped as a duplicate: {new}"
+
+
+def test_two_changed_values_may_name_another_thing() -> None:
+    for old, new in [
+        (
+            "Server 1 of the cluster listens on port 8001",
+            "Server 2 of the cluster listens on port 8002",
+        ),
+        (
+            "The 2025 marketing budget is 40000 dollars",
+            "The 2026 marketing budget is 52000 dollars",
+        ),
+    ]:
+        v = _vault()
+        brain_remember([v], old, "fact")
+        out = brain_remember([v], new, "fact")
+        assert "contradiction" not in out and "possible_change" in out, new
+
+
+def test_a_negated_modal_is_a_change() -> None:
+    v = _vault()
+    brain_remember([v], "Users can't export reports from the dashboard", "fact")
+    out = brain_remember([v], "Users can export reports from the dashboard", "fact")
     assert "contradiction" in out
+    v = _vault()
+    brain_remember([v], "The job won't retry a failed upload", "fact")
+    assert "contradiction" in brain_remember([v], "The job will retry a failed upload", "fact")
+
+
+def test_a_named_replacement_is_checked_and_said_when_not_kept() -> None:
+    v = _vault()
+    said = "The primary database of the shop service listens on port 5432"
+    brain_remember([v], said, "fact")
+    bad = brain_remember([v], said, "fact", supersedes="not an id")
+    assert bad["status"] == "duplicate" and "supersedes_refused" in bad
+    none = brain_remember([v], said, "fact", supersedes="0123456789abcdef")
+    assert "no store here keeps replacement links" in none["supersedes_refused"]
 
 
 def test_the_same_words_again_are_a_duplicate() -> None:
@@ -91,8 +158,7 @@ def test_the_agent_names_what_a_written_line_replaces(tmp_path: Path) -> None:
         b = "The orders database for the shop now listens on port 6432 after the move"
         agent.brain_remember(a, "fact")
         out = agent.brain_remember(b, "fact")
-        old = out.get("possible_change") or out.get("contradiction")
-        assert old is not None
+        old = out["possible_change"]
         again = agent.brain_remember(b, "fact", supersedes=old["id"][:16])
         assert again["status"] == "duplicate" and again["supersedes"] == old["id"][:16]
         hits = agent.brain_recall("which port does the orders database listen on", fmt="detailed")

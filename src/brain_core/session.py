@@ -435,8 +435,10 @@ def _put(
         f"updated: {today.isoformat()}\n---\n"
     )
     path = vault.root / rel
-    top = vault.root.resolve()
-    if top not in path.resolve().parents:
+    # checked as written (no ../, no absolute name), not after links: a session file the owner
+    # linked elsewhere on purpose still works
+    top = Path(os.path.abspath(vault.root))
+    if top not in Path(os.path.abspath(path)).parents:
         # a configured name like ../x or /abs/x would write outside the vault (0.18.3)
         return f"refused: {rel} is not inside the vault; fix session.* in brain.yaml"
     if path.exists() and (keep or keep is None):  # one generation back, as mental models keep

@@ -122,7 +122,10 @@ def test_crontab_install_refuses_a_line_of_another_same_name_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("brain_core.cron.sys.platform", "linux")
-    other = "7 6 * * * /bin/brain daily /elsewhere >> /x 2>&1 # brain-core shop daily"
+    live = tmp_path / "elsewhere"
+    live.mkdir()
+    (live / "brain.yaml").write_text("name: Shop\n")
+    other = f"7 6 * * * /bin/brain daily {live} >> /x 2>&1 # brain-core shop daily"
 
     class Done:
         returncode, stdout = 0, other + "\n"
@@ -130,3 +133,41 @@ def test_crontab_install_refuses_a_line_of_another_same_name_workspace(
     monkeypatch.setattr("brain_core.cron.subprocess.run", lambda *a, **k: Done())
     with _workspace(tmp_path / "w") as agent, pytest.raises(RuntimeError, match=r"same .name"):
         cron.install(agent)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="launchd plists")
+def test_a_job_left_by_a_workspace_that_is_gone_is_replaced(tmp_path: Path) -> None:
+    la = tmp_path / "la"
+    with _workspace(tmp_path / "old") as a:
+        cron.install(a, launch_dir=la, load=False)
+    (tmp_path / "old" / "brain.yaml").unlink()  # the workspace moved away
+    with _workspace(tmp_path / "new") as b:
+        cron.install(b, launch_dir=la, load=False)
+    daily = plistlib.loads((la / "io.brain-core.shop.daily.plist").read_bytes())
+    assert daily["ProgramArguments"][2] == str(tmp_path / "new")
+
+
+def test_status_says_when_another_workspace_holds_the_backup_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = tmp_path / "backups"
+    monkeypatch.setattr(cron, "_journal_root", lambda agent: shared / agent.name)
+    with _workspace(tmp_path / "one") as a:
+        cron.journal_backup(a)
+    with _workspace(tmp_path / "two") as b:
+        _age(b, 10)
+        said = b.brain_status().get("attention", [])
+    assert any("same `name:`" in x for x in said), said
+
+
+def test_a_database_error_is_a_failed_backup_not_a_crash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    def broken(*a: object, **k: object) -> Path:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with _workspace(tmp_path / "w") as agent:
+        monkeypatch.setattr(type(agent.journal), "backup", broken)
+        assert cron.journal_backup(agent).startswith("failed: OperationalError")

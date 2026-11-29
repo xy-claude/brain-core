@@ -16,6 +16,7 @@ import plistlib
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -507,7 +508,7 @@ def journal_backup(agent: Agent, today: date | None = None) -> str:
         held = owner.read_text(encoding="utf-8").strip() if owner.is_file() else ""
     except OSError as e:
         return f"failed: {owner} cannot be read: {type(e).__name__}"
-    if held and held != here:
+    if held and not _same(held, here):
         return (
             f"failed: {root} holds the journal backups of the workspace at {held}, which has "
             "the same `name:`. Give this workspace its own name in brain.yaml (or, if that "
@@ -517,13 +518,36 @@ def journal_backup(agent: Agent, today: date | None = None) -> str:
         target = agent.journal.backup(root, keep=keep, today=today)
         if not held:
             owner.write_text(here + "\n", encoding="utf-8")
-    except (OSError, RuntimeError) as e:
+    except (OSError, RuntimeError, sqlite3.Error) as e:
         return f"failed: {type(e).__name__}: {str(e)[:160]}"
     return f"ok: {target.name} ({target.stat().st_size // 1024} KB), kept {keep}"
 
 
+def _same(a: str, b: str) -> bool:
+    """Two spellings of one folder (a case-insensitive disk, a link) are the same workspace."""
+    if a == b:
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def backup_owner(agent: Agent) -> str | None:
+    """The workspace another one of the same name holds this one's backup folder for, or None."""
+    owner = _journal_root(agent) / OWNER
+    try:
+        held = owner.read_text(encoding="utf-8").strip() if owner.is_file() else ""
+    except OSError:
+        return None
+    return held if held and not _same(held, _workspace(agent)) else None
+
+
 def newest_journal_backup(agent: Agent) -> date | None:
-    """The day of the newest journal backup of this workspace, None when it has none."""
+    """The day of the newest journal backup of this workspace, None when it has none (also
+    when the folder is another workspace's: its copies are not this one's)."""
+    if backup_owner(agent):
+        return None
     root = _journal_root(agent)
     days = []
     for p in root.glob("journal-*.db") if root.is_dir() else []:
@@ -655,6 +679,18 @@ def _crontab_merge(current: str, name: str, new_lines: list[str]) -> str:
     return "\n".join([*keep, *new_lines]).strip("\n") + ("\n" if keep or new_lines else "")
 
 
+def _crontab_dir_live(line: str) -> bool:
+    """Whether the workspace a tagged crontab line runs still exists (its brain.yaml)."""
+    try:
+        args = shlex.split(line.split("#", 1)[0])
+    except ValueError:
+        return True  # unreadable: assume it is someone's
+    for i, a in enumerate(args[:-1]):
+        if a in ("daily", "weekly"):
+            return (Path(args[i + 1]) / "brain.yaml").is_file()
+    return True
+
+
 def _install_crontab(agent: Agent, agent_dir: Path, brain_bin: str) -> list[str]:
     c = agent.config.cron
     lines = cron_lines(agent_dir, brain_bin, agent.name, c.daily, c.weekly, agent.data_dir / "logs")
@@ -662,7 +698,7 @@ def _install_crontab(agent: Agent, agent_dir: Path, brain_bin: str) -> list[str]
     current = cp.stdout if cp.returncode == 0 else ""
     tag, mine = f"{CRON_TAG} {agent.name.lower()} ", shlex.quote(str(agent_dir))
     for ln in current.splitlines():
-        if tag in ln and f" {mine} " not in ln:
+        if tag in ln and f" {mine} " not in ln and _crontab_dir_live(ln):
             raise RuntimeError(
                 f"the crontab line {ln.strip()!r} runs another workspace of the same `name:`: "
                 "give this one its own name in brain.yaml"
@@ -857,7 +893,9 @@ def install(
     jobs = plists(agent_dir, brain_bin, agent.name, c.daily, c.weekly, logs)
     for label in jobs:
         # the label is the name: a job of another workspace with this name would be replaced
-        if (other := _plist_dir(launch_dir / f"{label}.plist")) and other != agent_dir.resolve():
+        other = _plist_dir(launch_dir / f"{label}.plist")
+        # a job left by a workspace that is gone (moved, deleted) is replaced; a live one is not
+        if other and other != agent_dir.resolve() and (other / "brain.yaml").is_file():
             raise RuntimeError(
                 f"{launch_dir / f'{label}.plist'} runs the workspace at {other}, which has the "
                 "same `name:`: give this one its own name in brain.yaml"
