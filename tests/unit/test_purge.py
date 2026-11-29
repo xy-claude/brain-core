@@ -1,0 +1,68 @@
+"""brain purge (0.20.0): a planted string is found nowhere brain-core controls after a purge, a
+dry run changes nothing, the backup and the remaining holders are named."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from brain_core import Agent
+from brain_core.cli.main import app
+from brain_core.governance import purge
+
+runner = CliRunner()
+PLANT = "the courier code for the north depot is zebra-quartz-7731"
+
+
+def _agent(tmp_path: Path) -> Agent:
+    (tmp_path / "vault").mkdir(exist_ok=True)
+    (tmp_path / "brain.yaml").write_text(
+        "name: T\nworkspace:\n  data_dir: ./data\nstores:\n  vault: ./vault\n"
+    )
+    return Agent.from_config(tmp_path / "brain.yaml")
+
+
+def _holders(tmp_path: Path) -> list[str]:
+    raw = b"zebra-quartz-7731"  # the part no other text has
+    return sorted(
+        str(p.relative_to(tmp_path))
+        for p in tmp_path.rglob("*")
+        if p.is_file() and "backups" not in p.parts and raw in p.read_bytes()
+    )
+
+
+def test_a_purged_fact_is_found_nowhere_brain_core_controls(tmp_path: Path) -> None:
+    with _agent(tmp_path) as agent:
+        agent.brain_remember(PLANT.capitalize(), "fact", keys="depot courier", source="user")
+        agent.brain_remember("The north depot opens at eight", "fact")
+        rid = agent.brain_recall("courier code north depot", fmt="detailed")["results"][0]["id"]
+        dry = purge(agent, rid)
+        assert dry["found"]["vault_lines"] == 1 and dry["found"]["index_rows"] >= 1
+        assert _holders(tmp_path), "the plant is on disk before"
+        out = purge(agent, rid, apply=True)
+        assert not any(out["left"].values()), out["left"]
+        assert agent.brain_recall("courier code north depot")["results"][0]["text"] != PLANT
+    assert _holders(tmp_path) == [], "the text is still in a file brain-core controls"
+    assert any("purge-" in f for f in out["still_holding"]), "its own backup is named"
+    meta = (tmp_path / "vault" / "record_meta.md").read_text()
+    assert f"{rid[:16]} | purged:" in meta and "depot courier" not in meta
+    assert "eight" in (tmp_path / "vault" / "facts.md").read_text(), "the other fact stays"
+
+
+def test_a_dry_run_changes_nothing(tmp_path: Path) -> None:
+    with _agent(tmp_path) as agent:
+        agent.brain_remember(PLANT.capitalize(), "fact")
+        rid = agent.brain_recall("courier code", fmt="detailed")["results"][0]["id"]
+    before = (tmp_path / "vault" / "facts.md").read_text()
+    out = runner.invoke(app, ["purge", rid[:12], "--path", str(tmp_path)])
+    assert out.exit_code == 0 and "dry run" in out.output
+    assert (tmp_path / "vault" / "facts.md").read_text() == before
+
+
+def test_only_fact_and_pattern_lines_are_purged(tmp_path: Path) -> None:
+    with _agent(tmp_path) as agent:
+        agent.brain_remember("Use the blue deploy key", "decision", title="Deploy key", reason="x")
+        rid = agent.brain_recall("deploy key", fmt="detailed")["results"][0]["id"]
+    out = runner.invoke(app, ["purge", rid[:12], "--path", str(tmp_path), "--apply"])
+    assert out.exit_code == 1 and "brain retire" in out.output

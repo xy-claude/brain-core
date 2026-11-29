@@ -1133,6 +1133,44 @@ def _record_id(agent: Agent, prefix: str) -> str:
     return str(rows[0][0])
 
 
+@app.command("purge")
+def purge_cmd(
+    record: Annotated[str, typer.Argument(help="The record's id, 8 hex characters or more.")],
+    path: Annotated[
+        Path, typer.Option("--path", "-p", help="Agent directory or brain.yaml.")
+    ] = Path(),
+    apply: Annotated[
+        bool, typer.Option("--apply", help="Purge. Without it, a dry run that changes nothing.")
+    ] = False,
+) -> None:
+    """Remove a fact or pattern line and every copy brain-core keeps of its text, for good: the
+    line, its record_meta.md lines (a tombstone with no text stays), the SQLite copy, the index
+    row and vector, transcript index rows, journal events and derivation rows that quote it.
+    Backs up first and names every file that still holds the text. Not reversible: for a
+    reversible removal, `brain retire`."""
+    from brain_core.governance import purge
+
+    with _open(path) as agent:
+        rid = _record_id(agent, record)
+        try:
+            out = purge(agent, rid, apply=apply)
+        except ValueError as e:
+            typer.echo(f"ERROR: {e}", err=True)
+            raise typer.Exit(code=1) from e
+    typer.echo(f"{out['kind']} {out['id']} in {out['file']}")
+    typer.echo("  found: " + ", ".join(f"{k} {v}" for k, v in out["found"].items()))
+    if not apply:
+        typer.echo(f"  {out['note']}")
+        return
+    typer.echo("  left:  " + ", ".join(f"{k} {v}" for k, v in out["left"].items()))
+    typer.echo(f"  backup (holds the text; delete it once you are sure): {out['backup']}")
+    for f in out["still_holding"]:
+        typer.echo(f"  still holds it: {f}")
+    if any(out["left"].values()):
+        typer.echo("ERROR: some copies are left (see above)", err=True)
+        raise typer.Exit(code=1)
+
+
 @app.command("models")
 def models_cmd(
     path: Annotated[Path, typer.Argument(help="Agent directory or brain.yaml.")] = Path(),
