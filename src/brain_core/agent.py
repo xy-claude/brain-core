@@ -25,6 +25,7 @@ Or as a context manager::
 from __future__ import annotations
 
 import contextlib
+import time
 from datetime import date as Date
 from pathlib import Path
 from types import TracebackType
@@ -84,6 +85,7 @@ class Agent:
         self._vectors: VectorIndex | None = None
         # (question, scope) -> what the judge said on its first page, for the pages after it
         self._judged: dict[tuple[str, str], dict[str, Any]] = {}
+        self.last_stages: dict[str, float] = {}  # ms per stage of the last brain_recall
 
     # ── construction ─────────────────────────────────────────────────────────
 
@@ -223,6 +225,7 @@ class Agent:
         judge: bool = True,
         vectors: bool = True,
         as_of: Date | None = None,
+        today: Date | None = None,
     ) -> dict[str, Any]:
         """One query across every store, deduplicated and ranked. See :mod:`brain_core.recall`.
 
@@ -233,11 +236,14 @@ class Agent:
         (``offset``) continues the order it gave."""
         key = (query.strip(), scope)
         index = self.vectors if vectors and query.strip() else None
+        stages: dict[str, float] = {}
         if index is not None:
             # the worker is about to be asked anyway: give recent saves their vectors first.
             # If it cannot be reached, recall reports that and answers from keywords
+            began = time.perf_counter()
             with contextlib.suppress(EmbedUnavailable):
                 index.fill(limit=RECALL_FILL)
+            stages["fill"] = round((time.perf_counter() - began) * 1000, 1)
         out = brain_recall(
             self.stores,
             query,
@@ -253,7 +259,12 @@ class Agent:
             picked=self._judged.get(key) if judge and offset else None,
             graph=self.graph_net(),
             as_of=as_of,
+            today=today,
+            timings=stages,
+            judge_when=self._config.recall.judge_when,
         )
+        # the time of each stage, read by the MCP wrapper into the call's metrics row (0.19.0)
+        self.last_stages = stages
         judgement = out.pop("judgement", None)
         if offset == 0:
             self._judged.pop(key, None)

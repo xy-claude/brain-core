@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -351,7 +352,10 @@ def _timed(agent: Agent, name: str, fn: Callable[[], dict[str, Any]]) -> dict[st
     finally:
         ms = round((time.perf_counter() - t0) * 1000, 1)
         tokens = len(json.dumps(out, default=str)) // 4 if out is not None else 0
-        tags = {"tokens": tokens, "error": err, "session": agent.current_session}
+        tags: dict[str, Any] = {"tokens": tokens, "error": err, "session": agent.current_session}
+        if name == "brain_recall" and agent.last_stages:
+            tags["stages"] = agent.last_stages  # where the time went; numbers, never text
+            agent.last_stages = {}
         with contextlib.suppress(Exception):  # metrics must never break a tool call
             agent.db.execute(
                 "INSERT INTO metrics (metric_name, value, tags) VALUES (?, ?, ?)",
@@ -365,11 +369,29 @@ def run_empty() -> None:
     FastMCP(name="brain-core (no memory in this folder)").run()
 
 
+def warm(agent: Agent) -> threading.Thread | None:
+    """Start the embed worker beside a new server, so the first recall of a session does not
+    wait ~8 s for the model to load (0.19.0). A thread of its own: the server answers at once,
+    and a worker that cannot start is the first recall's to report."""
+    if agent.vectors is None:
+        return None
+    embedder = agent.vectors.embedder
+
+    def run() -> None:
+        with contextlib.suppress(Exception):
+            embedder.embed(["warm up"], "query")
+
+    t = threading.Thread(target=run, name="brain-warm", daemon=True)
+    t.start()
+    return t
+
+
 def run_server(config_path: Path) -> None:
     """Entry point for ``brain serve``: open the agent, run on stdio, close on exit."""
     agent = Agent.from_config(config_path)
     session_id = f"{_SESSION_PREFIX}{uuid.uuid4().hex[:12]}"
     agent.start_session(session_id)
+    warm(agent)
     try:
         build_server(agent).run()  # stdio by default
     finally:

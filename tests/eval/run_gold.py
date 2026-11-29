@@ -45,6 +45,7 @@ from typing import Any
 
 import yaml
 
+import brain_core
 from brain_core import Agent, recall
 from brain_core.recall import brain_recall
 
@@ -98,6 +99,7 @@ def run(
     runner: Any = None,  # a judge runner (system, prompt) -> reply; None: the agent's own
     today: date | None = None,  # the day recall treats as today; None: the day of the run
     graph: bool = False,  # M4: the graph net on, whatever brain.yaml says
+    production: bool = False,  # through Agent.brain_recall, as an MCP call goes (0.19.0)
 ) -> list[dict[str, Any]]:
     spec = yaml.safe_load(Path(questions).read_text())
     k = int(spec.get("k", 10))
@@ -122,6 +124,19 @@ def run(
             net = GraphNet(v.claims, v.index)
         for q in qs:
             t0 = time.perf_counter()
+            as_of = date.fromisoformat(str(q["as_of"])) if q.get("as_of") else None
+            if production:
+                # the path every MCP call takes: the vector top-up before the search, the judge
+                # and graph net as brain.yaml says, the miss flag as the agent is told it. It
+                # logs a recall_miss event to the database under test: run it on a copy
+                out = agent.brain_recall(q["q"], fmt="detailed", limit=k, as_of=as_of, today=today)
+                ms = (time.perf_counter() - t0) * 1000
+                hit, ans, rank = judge(q, {**out, **({"miss": 1} if _told_miss(out) else {})})
+                rows.append(
+                    _row(q, out, hit, ans, rank, None, ms, _told_miss(out), agent.last_stages)
+                )
+                continue
+            stages: dict[str, float] = {}
             nets: dict[str, Any] = {
                 "vectors": agent.vectors,
                 "candidates": agent.config.recall.candidates,
@@ -129,9 +144,11 @@ def run(
                 "judge_candidates": agent.config.recall.judge_candidates,
                 "today": today,
                 "graph": net,
-                "as_of": date.fromisoformat(str(q["as_of"])) if q.get("as_of") else None,
+                "as_of": as_of,
             }
-            out = brain_recall(agent.stores, q["q"], fmt="detailed", limit=k, **nets)
+            out = brain_recall(
+                agent.stores, q["q"], fmt="detailed", limit=k, timings=stages, **nets
+            )
             ms = (time.perf_counter() - t0) * 1000
             hit, ans, rank = judge(q, out)
             deep = None
@@ -140,22 +157,73 @@ def run(
                     agent.stores, q["q"], fmt="detailed", limit=depth, max_tokens=10**9, **nets
                 )
                 deep = deep_rank(q, long["results"])
-            rows.append(
-                {
-                    "s": q["s"],
-                    "q": q["q"],
-                    "hit": hit,
-                    "answer": ans,
-                    "rank": rank,
-                    "deep_rank": deep,
-                    "has_gold": bool(q.get("gold")),
-                    "flagged_miss": "miss" in out,
-                    "has_answer_key": bool(q.get("answer")),
-                    "ms": round(ms),
-                    "errors": [n for n, v in out["stores"].items() if isinstance(v, str)],
-                }
-            )
+            rows.append(_row(q, out, hit, ans, rank, deep, ms, "miss" in out, stages))
     return rows
+
+
+def _told_miss(out: dict[str, Any]) -> bool:
+    """What an agent calling the tool is told: no record holds it (keyword cover), or the
+    judge read the closest and none answers."""
+    return "weak_match" in out or "not_in_memory" in out
+
+
+def _row(
+    q: dict[str, Any],
+    out: dict[str, Any],
+    hit: bool,
+    ans: bool,
+    rank: int | None,
+    deep: int | None,
+    ms: float,
+    flagged: bool,
+    stages: dict[str, float],
+) -> dict[str, Any]:
+    return {
+        "s": q["s"],
+        "q": q["q"],
+        "hit": hit,
+        "answer": ans,
+        "rank": rank,
+        "deep_rank": deep,
+        "has_gold": bool(q.get("gold")),
+        "flagged_miss": flagged,
+        "has_answer_key": bool(q.get("answer")),
+        "ms": round(ms),
+        # a verdict ("answered") is a string too: only a failure counts
+        "errors": [
+            n
+            for n, v in out["stores"].items()
+            if isinstance(v, str) and v.startswith(("error", "unavailable"))
+        ],
+        # what came back and what it cost, so two runs compare result by result (0.19.0)
+        "ids": [r["id"][:16] for r in out["results"]],
+        "tokens": len(json.dumps(out, default=str)) // 4,
+        "judged": out.get("judged"),
+        "stages": dict(stages),
+    }
+
+
+def corpus(config: str) -> dict[str, Any]:
+    """What was searched: the record count and a hash of the record ids, so a result file
+    says which state of the vault it measured."""
+    with Agent.from_config(config) as agent:
+        ids = sorted(r[0] for r in agent.db.fetchall("SELECT rid FROM records_fts"))
+    return {"records": len(ids), "ids_sha256": hashlib.sha256("\n".join(ids).encode()).hexdigest()}
+
+
+def _commit() -> str | None:
+    import subprocess
+
+    here = Path(brain_core.__file__).resolve().parent
+    cp = subprocess.run(
+        ["git", "-C", str(here), "rev-parse", "HEAD"], capture_output=True, text=True
+    )
+    dirty = subprocess.run(
+        ["git", "-C", str(here), "status", "--porcelain", "--", "."], capture_output=True, text=True
+    )
+    if cp.returncode:
+        return None
+    return cp.stdout.strip() + ("+dirty" if dirty.stdout.strip() else "")
 
 
 def summary(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -218,12 +286,27 @@ def main() -> int:
     ap.add_argument("--misses", action="store_true", help="print every question that failed")
     ap.add_argument("--graph", action="store_true", help="the graph net (M4) on")
     ap.add_argument(
+        "--production",
+        action="store_true",
+        help="call Agent.brain_recall, as the MCP tool does: vector top-up, judge and graph as "
+        "brain.yaml says, the miss flag as the agent sees it. Writes recall_miss events: copies "
+        "only",
+    )
+    ap.add_argument(
         "--today",
         type=date.fromisoformat,
         help="the day recall treats as today (YYYY-MM-DD), so runs on different days compare",
     )
     a = ap.parse_args()
-    rows = run(a.config, a.questions, a.split, a.depth, today=a.today, graph=a.graph)
+    rows = run(
+        a.config,
+        a.questions,
+        a.split,
+        a.depth,
+        today=a.today,
+        graph=a.graph,
+        production=a.production,
+    )
     if a.misses:
         for r in rows:
             if not r["hit"]:
@@ -277,6 +360,10 @@ def main() -> int:
                 "depth": a.depth,
                 "today": a.today.isoformat() if a.today else None,
                 "graph": a.graph,
+                "production": a.production,
+                "version": brain_core.__version__,
+                "commit": _commit(),
+                "corpus": corpus(a.config),
             },
             "rows": rows,
         }

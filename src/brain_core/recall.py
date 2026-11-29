@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
@@ -149,13 +150,21 @@ def brain_recall(
     picked: Mapping[str, Any] | None = None,
     graph: GraphNet | None = None,
     as_of: date | None = None,
+    timings: dict[str, float] | None = None,
+    judge_when: str = "always",
 ) -> dict[str, Any]:
-    """``picked``: the ``judgement`` an earlier call of the same question returned. A later
+    """``timings``: when given, filled with the milliseconds each stage took (``store.<name>``
+    per store read, which includes the vault's sync; ``vectors``; ``judge``; ``total``).
+    Numbers only, never text: production logs them with each call.
+
+    ``picked``: the ``judgement`` an earlier call of the same question returned. A later
     page (``offset`` > 0) passes it so the page continues the judged order; the judge itself
     is only ever asked for the first page. ``graph`` (M4): the claims around the entities
     the question names, as one more net. ``as_of``: the day the question is about, for the
     claims and for which replacement already stood then."""
     today = today or date.today()
+    clock = time.perf_counter()
+    stage: dict[str, float] = timings if timings is not None else {}
     names = [s.name for s in stores]
     asked = [s for s in stores if getattr(s, "recall", True)]  # a store can opt out of recall
     # the vault's index holds every fact and pattern as its file has it now; the SQLite copy
@@ -209,6 +218,7 @@ def brain_recall(
     for store in chosen:
         ranked = bool(getattr(store, "ranked", False))
         found[store.name] = []
+        began = time.perf_counter()
         try:
             # a store that ranks the whole bank by query (Hindsight) is asked once, not per kind
             whole = bool(getattr(store, "whole", False))
@@ -231,6 +241,7 @@ def brain_recall(
         except Exception as e:  # a dead store must not kill recall
             report[store.name] = f"error: {type(e).__name__}: {str(e)[:120]}"
             found[store.name] = []
+        stage[f"store.{store.name}"] = _ms(began)
 
     # index records share one bm25 scale: each is worth its share of the best one
     top = max((r.score for rs in found.values() for r, _ in rs), default=0.0)
@@ -346,6 +357,8 @@ def brain_recall(
     found_by: dict[str, list[str]] = {}
     walked: list[Hit] = []
     graph_info: dict[str, Any] = {}
+    vec_top: float | None = None  # the best cosine of the vector net, when it ran
+    vec_lead: set[str] | None = None  # its first ten
     if graph is not None and scope not in ("transcript", "transcripts"):
         try:
             walked, graph_info = graph.search(query, as_of, today, in_scope, candidates)
@@ -363,6 +376,7 @@ def brain_recall(
         # a scope is cut out of the whole net, not out of the nearest few: a small kind (45
         # decisions among 5,400 records) got next to nothing from the nearest 150
         fetch = candidates if scope == "all" else max(candidates, _SCOPED_NET)
+        began = time.perf_counter()
         try:
             # the archive's 0.7 stays on the keyword score only: cosines sit in a narrow band,
             # where it sent the best archive record from place 3 to place 81
@@ -373,9 +387,13 @@ def brain_recall(
             ]
         except EmbedUnavailable as e:
             report["vectors"] = f"unavailable: {str(e)[:120]}"
+            stage["vectors"] = _ms(began)
         else:
+            stage["vectors"] = _ms(began)
             near.sort(key=lambda h: h[2], reverse=True)
             near = near[:candidates]
+            vec_top = near[0][2] if near else None
+            vec_lead = {h[0].id for h in near[:10]}
             report["vectors"] = len(near)
             nets = {"keyword": ordered[:candidates], "vector": near}
             if index is not None and (days := days_asked(query, today)):
@@ -400,10 +418,23 @@ def brain_recall(
     ordered = _current(ordered, replaced, index, found_by, in_scope)
     if earlier:  # the value of the day asked about goes just above what replaced it later
         ordered = _current(ordered, earlier, index, found_by, in_scope, "as_of")
+    if index and q_tok and lead:
+        # written memory leads the list: it alone says whether the question is answered. Raw
+        # overlap would let a record with only the question's common words count as an answer
+        best = index.cover(query, lead)
+    # how sure the searches are, before any model reads them (0.19.0): the keyword cover of the
+    # lead, the best vector match, and whether the vector net has the keyword lead near its top
+    agree = bool(lead) and vec_lead is not None and lead[0] in vec_lead
+    unsure = (
+        not ordered or bool(q_tok and best < _MISS_BELOW) or (vec_lead is not None and not agree)
+    )
     # what the judge said: its status, the ids it picked, how many it read of those gathered
     judgement = dict(picked) if picked is not None else None
-    if judgement is None and judge is not None and ordered and offset == 0:
+    if judge is not None and judge_when == "low" and not unsure and judgement is None:
+        report["judge"] = "skipped: the searches agree on a strong match"
+    elif judgement is None and judge is not None and ordered and offset == 0:
         read = ordered[:judge_candidates]
+        began = time.perf_counter()
         try:
             picks, status = judging.judge(
                 judge, query, [(r, stale(r)) for r, _s, _sc in read], today, len(ordered)
@@ -417,6 +448,7 @@ def brain_recall(
                 "read": len(read),
                 "gathered": len(ordered),
             }
+        stage["judge"] = _ms(began)
     verdict = ""
     if judgement is not None:
         # by id and not by place, so a later page puts the same records first and continues
@@ -449,10 +481,6 @@ def brain_recall(
                 )
             elif not r.undated and r.date > as_of:
                 item["after_as_of"] = True
-    if index and q_tok and lead:
-        # written memory leads the list: it alone says whether the question is answered. Raw
-        # overlap would let a record with only the question's common words count as an answer
-        best = index.cover(query, lead)
     out: dict[str, Any] = {
         "query": query,
         "scope": scope,
@@ -460,6 +488,13 @@ def brain_recall(
         "total": total,
         "results": results,
     }
+    if fmt == "detailed":
+        out["confidence"] = {
+            "cover": round(best, 2),
+            "vector": round(vec_top, 3) if vec_top is not None else None,
+            "agree": agree,
+            "unsure": unsure,
+        }
     if graph_info:
         out["claims"] = graph_info.pop("claims")
         out["graph"] = graph_info
@@ -509,7 +544,12 @@ def brain_recall(
             if total
             else "no hits; try fewer or different words, or scope='all'"
         )
+    stage["total"] = _ms(clock)
     return out
+
+
+def _ms(since: float) -> float:
+    return round((time.perf_counter() - since) * 1000, 1)
 
 
 _full_text = full_text  # the name older callers import
