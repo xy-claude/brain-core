@@ -4,7 +4,7 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
-## [0.18.3] - 2026-11-29
+## [0.18.3] - 2026-11-30
 
 Fixes from the architecture review of 2026-11-29. Recall ranks as before: on a frozen copy of a real vault (443 labelled questions, with and without vectors, and 59 multi-hop and as-of ones), every question has the same gold rank and miss flag as 0.18.2.
 
