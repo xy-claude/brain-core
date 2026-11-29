@@ -468,6 +468,7 @@ def brain_recall(
         _item(r, s, sc, fmt, stale(r), found_by.get(r.id), paths.get(r.id))
         for r, s, sc in ordered[offset : offset + limit]
     ]
+    _provenance(stores, ordered[offset : offset + limit], results)
     if as_of is not None:
         # asked about a day, every result says how it stands to that day; none is dropped,
         # for a record about another time can still be the answer (H.4). The claims say it
@@ -546,6 +547,22 @@ def brain_recall(
         )
     stage["total"] = _ms(clock)
     return out
+
+
+def _provenance(stores: Sequence[Store], page: list[Hit], results: list[dict[str, Any]]) -> None:
+    """Who asserted a result, on what ground, and when it held, from record_meta.md (0.20.0):
+    said beside the text, so a reader can tell a stated fact from an inference."""
+    vault = next((s for s in stores if s.name == "vault" and hasattr(s, "meta")), None)
+    if vault is None or not page:
+        return
+    try:
+        meta = vault.meta()
+    except OSError:
+        return
+    for (r, _s, _sc), item in zip(page, results, strict=True):
+        d = meta.get(r.id[:16], {})
+        if said := {k: d[k] for k in ("asserted_by", "basis", "valid", "until") if d.get(k)}:
+            item["provenance"] = said
 
 
 def _ms(since: float) -> float:

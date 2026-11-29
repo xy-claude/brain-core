@@ -182,7 +182,10 @@ def build_server(agent: Agent) -> FastMCP:
                 "confidence. correction: title, error, correction, rule, theme. relation: "
                 "subject, predicate, object (or text 'S —[p]→ O'). entity: name, "
                 "entity_type, aliases (comma-separated; a note in vault/entities/ with a "
-                "stable id). note: section."
+                "stable id). note: section. Any kind: valid (YYYY-MM-DD it became true, or "
+                "'always'), until (YYYY-MM-DD it stopped), asserted_by (user|agent|tool|"
+                "document), basis (observed|stated|inferred|hypothesis), supersedes (the id of "
+                "a line this one replaces). Give valid/until only when the date is known."
             ),
         ] = None,
     ) -> dict[str, Any]:
