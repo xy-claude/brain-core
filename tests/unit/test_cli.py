@@ -95,6 +95,33 @@ def test_init_refuses_existing_brain_folder(tmp_path: Path) -> None:
     assert not (tmp_path / "CLAUDE.md").exists()
 
 
+def test_init_force_refuses_memory_it_would_not_open(tmp_path: Path) -> None:
+    old = tmp_path / "old"  # the old layout: brain.yaml, vault and data at the root
+    (old / "vault").mkdir(parents=True)
+    (old / "brain.yaml").write_text("name: old\nstores:\n  vault: ./vault\n")
+    r = runner.invoke(app, ["init", "old", "--path", str(old), "--force"])
+    assert r.exit_code == 1 and "brain move" in r.output
+    assert not (old / "brain").exists()
+    moved = tmp_path / "moved"  # an old one after brain move: its vault stays at the root
+    (moved / "vault").mkdir(parents=True)
+    (moved / "brain").mkdir()
+    cfg = "name: m\nworkspace:\n  data_dir: ../data\nstores:\n  vault: ../vault\n"
+    (moved / "brain" / "brain.yaml").write_text(cfg)
+    r = runner.invoke(app, ["init", "m", "--path", str(moved), "--force"])
+    assert r.exit_code == 1, r.output
+    assert (moved / "brain" / "brain.yaml").read_text() == cfg
+
+
+def test_doctor_hints_an_old_agent_folder_named_brain(tmp_path: Path) -> None:
+    a = tmp_path / "brain"
+    (a / "vault").mkdir(parents=True)
+    (a / "CLAUDE.md").write_text("# brain\n")
+    (a / "brain.yaml").write_text("name: brain\nstores:\n  vault: ./vault\n")
+    r = runner.invoke(app, ["doctor", str(a)])
+    assert r.exit_code == 0, r.output
+    assert 'old layout: run "brain move"' in r.output
+
+
 def test_init_refuses_to_overwrite_without_force(tmp_path: Path) -> None:
     # First pass succeeds
     first = runner.invoke(app, ["init", "one", "--path", str(tmp_path)])

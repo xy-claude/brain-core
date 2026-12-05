@@ -98,21 +98,25 @@ def adopt_cmd(
     from brain_core.cli.adopt import adopt_agent
     from brain_core.stores.vault import VaultStore as _VS
 
-    out = adopt_agent(
-        path,
-        name=name or path.resolve().name,
-        user=user,
-        vault=vault.expanduser().resolve(),
-        bank=bank,
-        hindsight_url=hindsight_url,
-        mental_models=mental_model,
-        peers=peers,
-        queue=queue,
-        marker=marker,
-        transcripts=transcripts,
-        rules=[r.strip() for r in rules.split(",") if r.strip()],
-        force=force,
-    )
+    try:
+        out = adopt_agent(
+            path,
+            name=name or path.resolve().name,
+            user=user,
+            vault=vault.expanduser().resolve(),
+            bank=bank,
+            hindsight_url=hindsight_url,
+            mental_models=mental_model,
+            peers=peers,
+            queue=queue,
+            marker=marker,
+            transcripts=transcripts,
+            rules=[r.strip() for r in rules.split(",") if r.strip()],
+            force=force,
+        )
+    except ValueError as e:
+        typer.echo(f"ERROR: {e}", err=True)
+        raise typer.Exit(code=1) from e
     for k, v in out.items():
         typer.echo(f"  {k:22} {v}")
     with _open(path) as agent:
@@ -1076,7 +1080,7 @@ def doctor_cmd(
             f"  claims     {c.get('claims', 0)} ({life or 'none'}), {c.get('open_conflicts', 0)} "
             f"open conflict(s), {c.get('waiting_names', 0)} waiting for an entity note"
         )
-    if agent.config_path and agent.config_path.parent.name != "brain":
+    if agent.config_path and agent.project_dir == agent.config_path.parent:
         typer.echo(
             '  info       old layout: run "brain move" to put brain.yaml and its data in brain/'
         )

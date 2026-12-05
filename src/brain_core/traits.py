@@ -77,7 +77,7 @@ def compute(agent: Agent, status: dict[str, Any], today: date | None = None) -> 
         },
         "episodic_memory": _episodic(root / "sessions", today, agent.data_dir),
         "semantic_memory": _semantic(vault, knowledge, agent.data_dir),
-        "procedural_memory": _procedural(agent_dir, root / "procedures", today),
+        "procedural_memory": _procedural(agent.project_dir, root / "procedures", today),
         "learning": _learning(root, today),
         "reasoning_planning": {"repeat_cascades": _cascades(by_session)},
         "decision": _decision(vault, pending, agent.data_dir, today),

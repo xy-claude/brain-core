@@ -30,6 +30,31 @@ def _place(rel: Path) -> Path:
     return Path("brain") / rel if rel.parts[0] in _MEMORY else rel
 
 
+def _elsewhere(target: Path) -> str:
+    """Why --force must not rewrite brain/brain.yaml here: the memory the existing config reads
+    is not in brain/vault and brain/data, so the new one would open an empty memory."""
+    from brain_core.agent import _resolve_dir
+    from brain_core.config import BrainConfig, find_config
+
+    cfg = find_config(target)
+    if cfg is None:
+        return ""
+    try:
+        c = BrainConfig.from_yaml(cfg)
+    except (OSError, ValueError) as e:
+        return f"{cfg} cannot be read ({type(e).__name__}); fix it before --force"
+    here = [_resolve_dir(cfg.parent, c.workspace.data_dir)]
+    here += [_resolve_dir(cfg.parent, c.stores.vault.expanduser())] if c.stores.vault else []
+    pack = {(target / "brain" / d).resolve() for d in ("data", "vault")}
+    if all(p in pack for p in here):
+        return ""
+    hint = "run `brain move` first" if cfg == target / "brain.yaml" else "edit brain.yaml by hand"
+    return (
+        f"{cfg} reads its memory from {', '.join(map(str, here))}; --force writes "
+        f"brain/vault and brain/data and would open an empty memory: {hint}"
+    )
+
+
 def init_agent(
     name: str,
     path: Path,
@@ -51,6 +76,9 @@ def init_agent(
             f"Error: an agent already exists at {target} ({', '.join(_CORE)}). Use --force.",
             err=True,
         )
+        raise typer.Exit(code=1)
+    if force and (why := _elsewhere(target)):
+        typer.echo(f"Error: {why}", err=True)
         raise typer.Exit(code=1)
     if profile is not None and not profile.is_dir():
         typer.echo(f"Error: profile {profile} is not a directory.", err=True)

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import yaml
 
+from brain_core.agent import _resolve_dir
 from brain_core.config import BrainConfig, RootConfig, project_of
 
 # the keys whose values are paths relative to brain.yaml (list items and {path: …} included)
@@ -71,9 +72,21 @@ def plan_move(project: Path) -> MovePlan:
         text = old.read_text(encoding="utf-8")
         cfg = BrainConfig.from_yaml(old)
         yaml_text = _rewrite(text)
-        sid = _open_session(old, cfg)
+        faithful = _faithful(text, yaml_text)
+        wal = _resolve_dir(project, cfg.workspace.data_dir) / "brain.db-wal"
+        sid = None if wal.exists() else _open_session(old, cfg)
     except (OSError, ValueError, yaml.YAMLError, sqlite3.Error) as e:
         return refuse(f"{old} cannot be read: {type(e).__name__}: {e}")
+    if not faithful:
+        return refuse(
+            f"{old} uses YAML the move cannot rewrite safely (an anchor, alias or block "
+            "scalar on a path): edit its paths by hand"
+        )
+    if wal.exists():  # a server or a hook holds brain.db: it would keep writing to .brain/
+        return refuse(
+            f"brain.db is open ({wal.name} exists): quit Claude Code in this project, then "
+            f"move; if nothing runs there, `brain doctor {project}` closes it cleanly"
+        )
     if sid:
         return refuse(f"session {sid} is open: close it with brain_session('end'), then move")
     hidden = project / ".brain"
@@ -129,7 +142,7 @@ def apply_move(plan: MovePlan) -> list[str]:
         _prove(old, new, before, rules)
         if project_of(brain / "brain.yaml") != project_of(old_cfg):
             raise MoveFailed(f"the project would become {brain}, not {p}")
-    except (OSError, ValueError, MoveFailed) as e:
+    except BaseException as e:  # an interrupt too: never leave half a move
         (brain / ".gitignore").unlink(missing_ok=True)
         if done and done[0][0] == old_cfg:
             (brain / "brain.yaml").write_bytes(old_bytes)
@@ -137,7 +150,9 @@ def apply_move(plan: MovePlan) -> list[str]:
             dst.rename(src)
         if made:
             brain.rmdir()
-        raise MoveFailed(f"{e}; everything was moved back") from e
+        if isinstance(e, Exception):
+            raise MoveFailed(f"{e}; everything was moved back") from e
+        raise
     if (p / ".brain").is_dir():
         (p / ".brain").rmdir()
     return [
@@ -180,16 +195,39 @@ def _rewrite(text: str) -> str:
                 else:
                     quoted = json.dumps(new)  # a JSON string is a YAML double-quoted one
                 edits.append((node.start_mark.index, node.end_mark.index, quoted))
+                # an alias reaches the same node twice: one edit per span
 
     if root is not None:
         walk(root, ())
-    for a, b, s in sorted(edits, reverse=True):
+    for a, b, s in sorted(set(edits), reverse=True):
         text = text[:a] + s + text[b:]
     top = {str(k.value) for k, _ in root.value} if isinstance(root, yaml.MappingNode) else set()
     for key, block in _DEFAULTS.items():
         if key not in top:
             text += ("" if text.endswith("\n") else "\n") + block
     return text
+
+
+def _faithful(old_text: str, new_text: str) -> bool:
+    """Whether the rewritten YAML holds the old values with only the path keys rebased and
+    the defaults added. An anchor a path shares with another key, an alias or a block scalar
+    can make the text edit say something else; then the move is refused."""
+
+    def rebased(v: object, keys: tuple[str, ...]) -> object:
+        if isinstance(v, dict):
+            return {k: rebased(x, (*keys, str(k))) for k, x in v.items()}
+        if isinstance(v, list):
+            return [rebased(x, keys) for x in v]
+        return _rebase(v) if isinstance(v, str) and keys in _PATH_KEYS else v
+
+    old = yaml.safe_load(old_text) or {}
+    want = rebased(old, ())
+    assert isinstance(want, dict)
+    want |= {k: yaml.safe_load(block)[k] for k, block in _DEFAULTS.items() if k not in old}
+    try:
+        return bool(yaml.safe_load(new_text) == want)
+    except yaml.YAMLError:
+        return False
 
 
 def _paths(cfg: BrainConfig, base: Path) -> dict[str, Path]:
@@ -243,17 +281,16 @@ def _prove(
 def _open_session(cfg_path: Path, cfg: BrainConfig) -> str | None:
     """The id of a session started and not closed, read from brain.db without writing."""
     from brain_core import session
-    from brain_core.agent import Agent, _resolve_dir
+    from brain_core.agent import Agent
     from brain_core.storage import Database
 
     data_dir = _resolve_dir(cfg_path.parent, cfg.workspace.data_dir)
     db = data_dir / "brain.db"
     if not db.is_file():
         return None
-    # with no -wal beside it the main file holds every write: immutable reads it and leaves no
-    # -wal or -shm behind; a -wal (a server running) is read through, so its events count
-    live = db.with_name(db.name + "-wal").exists()
-    uri = f"{db.as_uri()}?{'mode=ro' if live else 'immutable=1'}"
+    # called only with no -wal beside it, so the main file holds every write: immutable reads
+    # it and leaves no -wal or -shm behind
+    uri = f"{db.as_uri()}?immutable=1"
     conn = sqlite3.connect(uri, uri=True, detect_types=sqlite3.PARSE_DECLTYPES)
     conn.row_factory = sqlite3.Row
     try:
@@ -277,5 +314,12 @@ def _ignored(project: Path, children: list[Path]) -> list[str]:
         inside = False
     if not inside:
         return ["data/", "notes/", "memory-graph.html"]
-    hidden = [c for c in children if git("check-ignore", "-q", str(c)).returncode == 0]
-    return [*(c.name + ("/" if c.is_dir() else "") for c in hidden), "memory-graph.html"]
+    # a folder counts when git ignored it or the files in it (`.brain/data/*`)
+    probe = [c / "x" if c.is_dir() else c for c in children]
+    hidden = [
+        c
+        for c, x in zip(children, probe, strict=True)
+        if git("check-ignore", "-q", str(x)).returncode == 0
+    ]
+    lines = [c.name + ("/" if c.is_dir() else "") for c in hidden]
+    return [*dict.fromkeys(["data/", *lines]), "memory-graph.html"]  # data/ never belongs in git

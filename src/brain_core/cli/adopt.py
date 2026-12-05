@@ -49,6 +49,9 @@ def adopt_agent(
     path = path.resolve()
     out: dict[str, Any] = {}
     found = find_config(path)  # brain/brain.yaml or brain.yaml: an agent already
+    if force and found and found != path / "brain.yaml":
+        # a root brain.yaml beside it would get the MCP entry and the hooks, with its own data
+        raise ValueError(f"{found} exists: --force rewrites only a root brain.yaml; edit it there")
     cfg = found if found and not force else path / "brain.yaml"
     if found and not force:
         out["brain.yaml"] = "kept"

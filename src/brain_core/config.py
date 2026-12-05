@@ -274,9 +274,11 @@ class BrainConfig(BaseModel):
 
 def project_of(config_path: Path) -> Path:
     """The project a brain.yaml serves: its folder, or the folder above it when that is a
-    brain/ folder (the visible layout). Claude Code runs there."""
+    brain/ folder (the visible layout). Claude Code runs there. A folder named brain that holds
+    Claude Code's own files is an old agent folder of that name, its own project."""
     d = config_path.parent
-    return d.parent if d.name == "brain" else d
+    own = (d / n for n in ("CLAUDE.md", ".mcp.json", ".claude"))
+    return d.parent if d.name == "brain" and not any(p.exists() for p in own) else d
 
 
 def find_config(path: Path = Path(), *, start: Path | None = None) -> Path | None:
@@ -291,6 +293,8 @@ def find_config(path: Path = Path(), *, start: Path | None = None) -> Path | Non
 
     if path.is_file():
         return path
+    if path.name == "brain.yaml":  # a file path written before a move: look beside it
+        return at(path.parent)
     if path != Path():
         return at(path)
     start = (start or Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())).expanduser()

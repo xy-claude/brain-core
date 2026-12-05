@@ -156,11 +156,59 @@ def test_refuses_open_session(project: Path) -> None:
     assert snapshot(project) == before
 
 
-def test_refuses_a_session_open_in_a_running_server(project: Path) -> None:
-    with Agent.from_config(project / "brain.yaml") as agent:  # the server holds brain.db
+def test_refuses_while_a_server_holds_brain_db(project: Path) -> None:
+    with Agent.from_config(project / "brain.yaml") as agent:  # a server, session closed or not
         agent.brain_session("start", "s-live")
+        agent.brain_session("end")
         assert (project / ".brain" / "data" / "brain.db-wal").exists()
-        assert "s-live" in (plan_move(project).refusal or "")
+        before = snapshot(project)
+        assert "brain.db is open" in (plan_move(project).refusal or "")
+        assert snapshot(project) == before
+
+
+def test_a_stray_wal_is_refused_until_a_clean_close(project: Path) -> None:
+    (project / ".brain" / "data" / "brain.db-wal").write_bytes(b"")  # left by another sqlite
+    assert "brain doctor" in (plan_move(project).refusal or "")
+    with Agent.from_config(project / "brain.yaml"):
+        pass
+    assert not (project / ".brain" / "data" / "brain.db-wal").exists()
+    assert plan_move(project).refusal is None
+
+
+def test_refuses_yaml_it_cannot_rewrite_faithfully(project: Path) -> None:
+    text = (
+        (project / "brain.yaml")
+        .read_text()
+        .replace(
+            "  notes: [~/shared-notes]   # read-only, outside the project\n",
+            "  notes: &shared [./.brain/notes]\n",
+        )
+        .replace("session:\n", "session:\n  peers: *shared\n")
+    )
+    (project / "brain.yaml").write_text(text)  # an anchor a path key shares with peers
+    before = snapshot(project)
+    plan = plan_move(project)
+    assert plan.refusal is not None and "by hand" in plan.refusal
+    assert snapshot(project) == before
+
+
+def test_rolls_back_on_an_interrupt(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def stop(*_args: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(layout, "_prove", stop)
+    before = snapshot(project)
+    plan = plan_move(project)
+    with pytest.raises(KeyboardInterrupt):
+        apply_move(plan)
+    assert snapshot(project) == before
+
+
+def test_data_stays_ignored_when_git_ignored_only_its_files(project: Path) -> None:
+    (project / ".gitignore").write_text(".brain/data/*\n.brain/notes/*\n")
+    apply_move(plan_move(project))
+    for f in ("brain/data/brain.db", "brain/notes/facts.md", "brain/memory-graph.html"):
+        assert git(project, "check-ignore", "-q", f).returncode == 0, f
 
 
 def test_closed_session_is_not_refused(project: Path) -> None:

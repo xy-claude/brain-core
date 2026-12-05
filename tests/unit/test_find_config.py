@@ -147,3 +147,41 @@ def test_desktop_accepts_a_brain_folder_project(home: Path) -> None:
     cfg = home / "desktop.json"
     r = CliRunner().invoke(app, ["desktop", str(p), "--config", str(cfg)])
     assert r.exit_code == 0, r.output
+
+
+def test_a_stale_brain_yaml_path_finds_the_brain_folder(home: Path) -> None:
+    p = _project(home)  # an adopted project's hooks name <project>/brain.yaml, then it moved
+    assert find_config(p / "brain.yaml") == p / "brain" / "brain.yaml"
+    assert find_config(p / "other.yaml") is None
+
+
+def test_an_agent_folder_named_brain_is_its_own_project(home: Path) -> None:
+    from brain_core.config import project_of
+
+    a = home / "Agents" / "brain"
+    (a / ".claude").mkdir(parents=True)
+    (a / "CLAUDE.md").write_text("# brain\n")
+    (a / "brain.yaml").write_text("name: brain\n")
+    assert project_of(a / "brain.yaml") == a  # its own CLAUDE.md: not a brain/ folder
+    p = _project(home)
+    assert project_of(p / "brain" / "brain.yaml") == p
+
+
+def test_trait_counts_the_project_rules_and_skills(tmp_path: Path) -> None:
+    from brain_core import traits
+    from brain_core.cli.init import init_agent
+
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    with Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml") as agent:
+        tr = traits.compute(agent, agent.brain_status())
+    assert tr["procedural_memory"]["signals"]["rules_and_skills"]["value"] == 5 + 3
+
+
+def test_adopt_force_refuses_a_brain_folder_project(home: Path) -> None:
+    from brain_core.cli.adopt import adopt_agent
+
+    p = _project(home)
+    (home / "vault").mkdir()
+    with pytest.raises(ValueError, match=r"brain/brain\.yaml"):
+        adopt_agent(p, name="N", user="A", vault=home / "vault", bank=None, force=True)
+    assert not (p / "brain.yaml").exists() and not (p / ".mcp.json").exists()
