@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 import json
+import re
 import struct
 import sys
+from importlib.resources import files
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from brain_core.embed import FakeEmbedder
-from brain_core.graph_view import MemoryGraph, build_memory_graph
+from brain_core.graph_view import (
+    MemoryGraph,
+    MemoryLink,
+    MemoryNode,
+    build_memory_graph,
+    render_memory_page,
+)
 from brain_core.remember import brain_remember
 from brain_core.storage import Database
 from brain_core.stores import VaultStore
@@ -198,3 +207,62 @@ def test_empty_brain(db: Database) -> None:
     g = build_memory_graph(db, vectors=([], None))
     assert (g.nodes, g.links) == ([], [])
     assert g.notes == ["semantic: skipped, no stored vectors"]
+
+
+def payload(page: str) -> Any:
+    head = '<script id="graphify-data" type="application/json">'
+    return json.loads(page.split(head, 1)[1].split("</script>", 1)[0])
+
+
+def test_page_payload_round_trip() -> None:
+    graph = MemoryGraph(
+        [
+            MemoryNode("r1", "Atlas uses SQLite", "fact", "storage", "2026-01-02", "facts.md"),
+            MemoryNode("d1", "Keep one database", "decision", "Decisions", "2026-01-02", "d.md"),
+            MemoryNode("ent:Atlas", "Atlas", "entity", "Entities", "", "relations.md"),
+        ],
+        [MemoryLink("d1", "r1", "temporal"), MemoryLink("ent:Atlas", "r1", "entity")],
+    )
+    page = render_memory_page(graph, "Atlas memory")
+    p = payload(page)
+    assert p["v"] == 2 and p["title"] == "Atlas memory"
+    assert len(p["nodes"]) == 3
+    assert [p["names"][str(n[1])] for n in p["nodes"]] == ["storage", "Decisions", "Entities"]
+    assert p["terms"]["groups"] == "Topics" and p["terms"]["nodes"] == "Memories"
+    label, _group, file, day, kind = p["nodes"][0]
+    assert (label, p["files"][file], day, p["types"][kind]) == (
+        "Atlas uses SQLite",
+        "facts.md",
+        "2026-01-02",
+        "fact",
+    )
+    ls = p["links"]
+    assert [
+        (p["nodes"][ls[i]][0], p["nodes"][ls[i + 1]][0], p["rels"][ls[i + 2]])
+        for i in range(0, len(ls), 3)
+    ] == [
+        ("Keep one database", "Atlas uses SQLite", "temporal"),
+        ("Atlas", "Atlas uses SQLite", "entity"),
+    ]
+    assert '<meta name="generator" content="brain-core memory-constellation">' in page
+
+
+def test_script_breakout_escaped() -> None:
+    label = '</script><!--"x"'
+    graph = MemoryGraph([MemoryNode("r1", label, "fact", "Facts", "2026-01-02", "facts.md")], [])
+    page = render_memory_page(graph, "t")
+    assert page.count("</script>") == 2
+    assert "\\u003c/script>\\u003c!--" in page
+    assert payload(page)["nodes"][0][0] == label
+
+
+def test_title_escaped() -> None:
+    page = render_memory_page(MemoryGraph([], []), "A & <B>")
+    assert "<title>A &amp; &lt;B&gt;</title>" in page
+
+
+def test_viewer_asset_inlined() -> None:
+    js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
+    assert len(js) > 1000
+    page = render_memory_page(MemoryGraph([], []), "t")
+    assert re.sub(r"</script", r"<\\/script", js, flags=re.IGNORECASE) in page

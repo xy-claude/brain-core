@@ -9,10 +9,12 @@ numpy is needed only for the semantic links; without it the rest is still drawn.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from importlib.resources import files
 from itertools import pairwise
 from typing import TYPE_CHECKING, Literal
 
@@ -25,6 +27,9 @@ if TYPE_CHECKING:
 CORE_KINDS: tuple[str, ...] = ("fact", "decision", "correction", "pattern", "episode")
 LinkType = Literal["semantic", "temporal", "entity", "causal"]
 Vectors = tuple[list[str], "NDArray[np.float32] | None"]
+
+# the viewer's words for this page; graphify pages keep "Nodes" and "Communities"
+TERMS = {"nodes": "Memories", "groups": "Topics", "search": "Search memories, files, topics"}
 
 _GROUPS = {"decision": "Decisions", "correction": "Corrections", "episode": "Episodes"}
 _MARKS = re.compile(r"\*\*|`|\[\[|\]\]")
@@ -171,3 +176,46 @@ def _nearest(
         for r, cols in enumerate(best):
             out += [(keep[start + r], keep[int(j)]) for j in cols if sims[r, j] >= floor]
     return out, ""
+
+
+def render_memory_page(graph: MemoryGraph, title: str) -> str:
+    """One self-contained HTML page: the viewer bundle and the graph in the compact payload
+    graphify-constellation's render.mjs writes. Inline, as a page opened from file:// cannot
+    fetch a file beside it."""
+    tables: dict[str, dict[str, int]] = {"groups": {}, "files": {}, "rels": {}, "types": {}}
+
+    def ix(table: str, value: str) -> int:
+        return tables[table].setdefault(value, len(tables[table]))
+
+    at = {n.id: i for i, n in enumerate(graph.nodes)}
+    nodes = [
+        [n.label, ix("groups", n.group), ix("files", n.file), n.date, ix("types", n.kind)]
+        for n in graph.nodes
+    ]
+    links = [x for e in graph.links for x in (at[e.source], at[e.target], ix("rels", e.type))]
+    payload = {
+        "v": 2,
+        "title": title,
+        "labels": {},
+        "names": {str(i): g for g, i in tables["groups"].items()},
+        "files": list(tables["files"]),
+        "rels": list(tables["rels"]),
+        "types": list(tables["types"]),
+        "nodes": nodes,
+        "links": links,
+        "terms": TERMS,
+    }
+    # memory text may hold "</script>" or "<!--": no "<" reaches the page raw
+    data = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
+    js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
+    js = re.sub(r"</script", r"<\\/script", js, flags=re.IGNORECASE)
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="generator" content="brain-core memory-constellation">'
+        f"<title>{html.escape(title)}</title>"
+        "<style>html,body{margin:0;height:100%;overflow:hidden}</style></head>"
+        '<body><div id="root"></div>'
+        f'<script id="graphify-data" type="application/json">{data}</script>'
+        f"<script>{js}</script></body></html>"
+    )
