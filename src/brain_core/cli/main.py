@@ -925,6 +925,52 @@ def lessons_cmd(
         )
 
 
+@app.command("derive")
+def derive_cmd(
+    path: Annotated[
+        Path, typer.Option("--path", "-p", help="Agent directory or brain.yaml.")
+    ] = Path(),
+    transcript: Annotated[
+        Path | None,
+        typer.Option(
+            "--transcript",
+            help="Read only this transcript .jsonl, even one written to in the last 30 "
+            "minutes; default: every transcript of this project.",
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run", help="Print the lines it would stage; stage nothing, log nothing."
+        ),
+    ] = False,
+) -> None:
+    """A small model reads the sessions since the last run and stages, in the inbox, the
+    facts, decisions, corrections and patterns worth keeping, each with a quote. Nothing is
+    saved until it is confirmed with brain_remember. Off until brain.yaml has a derive: block;
+    `brain daily` runs it."""
+    from brain_core import derive
+
+    with _open(path) as agent:
+        if agent.config.derive is None:
+            typer.echo("derive is off: add a derive: block to brain.yaml")
+            return
+        out = derive.run(agent, transcript=transcript, dry_run=dry_run)
+    if out["skipped"]:
+        typer.echo(f"skipped: {out['skipped']}")
+        return
+    for line in out["lines"]:
+        typer.echo(line)
+    d = out["dropped"]
+    typer.echo(
+        f"derived: {out['calls']} call(s), {out['staged']} staged, dropped {d['unquoted']} "
+        f"unquoted, {d['known']} known, {d['secret']} secret"
+    )
+    if out["error"]:
+        typer.echo(f"derive failed: {out['error']}", err=True)
+        raise typer.Exit(code=1)
+
+
 @app.command("desktop")
 def desktop_cmd(
     path: Annotated[

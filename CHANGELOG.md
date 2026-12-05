@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+### Added
+- **`brain derive`: memory proposals from past sessions.** With a `derive:` block in `brain.yaml` (`runner: api` or `claude`, `model: claude-haiku-5-5`, `calls: 6`, `backfill_days: 2`), a small model reads the speech of the project's past Claude Code sessions (user and assistant prose, masked as the transcript index masks it; tool calls and their output are left out) and lists the facts, decisions, corrections and patterns worth keeping. An item is kept only with a quote that is in what the model read, said by the speaker it names, with nothing shaped like a secret, and when no record of its kind in the vault already says nearly the same. Each kept item is one line under `## Derived proposals` in the inbox. Nothing is saved until a person or the agent confirms it with `brain_remember`, and a line deleted from the inbox is never staged again. Each transcript is read from where the last run stopped; one written to in the last 30 minutes waits for the next run, and the first run reads no further back than `backfill_days`. A run makes at most `calls` model calls and holds one lock per machine, so the daily jobs of several projects never run the model at the same time. `brain daily` runs it and lists, in the brief, the proposals waiting and a failed run; `brain derive [--transcript FILE] [--dry-run]` runs it by hand. Off without the block.
+
 ## [0.20.0] - 2026-12-06
 
 ### Added

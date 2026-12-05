@@ -247,7 +247,6 @@ def test_the_proposal_line_has_the_fixed_shape() -> None:
 # ── a run ─────────────────────────────────────────────────────────────────────
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
-RECENT = "2026-12-06T10:00:00.000Z"  # two hours before NOW, after the default epoch
 SAID = [
     ("user", "Remember that we ship on Fridays, always."),
     ("assistant", "Noted: shipping happens on Fridays."),
@@ -275,7 +274,12 @@ class Fake:
         return self.reply
 
 
-def make(tmp_path: Path, extra: dict[str, Any] | None = None, transcripts: bool = True) -> Agent:
+def make(
+    tmp_path: Path,
+    extra: dict[str, Any] | None = None,
+    transcripts: bool = True,
+    derive: bool = True,
+) -> Agent:
     init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
     cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
     data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
@@ -283,7 +287,8 @@ def make(tmp_path: Path, extra: dict[str, Any] | None = None, transcripts: bool 
         data["stores"]["transcripts"] = str(tmp_path / "projects")
     else:
         data["stores"].pop("transcripts", None)
-    data["derive"] = {"runner": "claude", **(extra or {})}
+    if derive:
+        data["derive"] = {"runner": "claude", **(extra or {})}
     cfg.write_text(yaml.safe_dump(data), encoding="utf-8")
     return Agent.from_config(cfg)
 
@@ -293,14 +298,16 @@ def session(
     agent: Agent,
     rows: Sequence[tuple[Any, ...]],
     age: timedelta = timedelta(hours=1),
+    at: datetime = NOW,
 ) -> Path:
-    """Append ``rows`` to a transcript of the agent's folder, last written ``age`` before NOW."""
+    """Append ``rows`` (said two hours before ``at``) to a transcript of the agent's folder,
+    last written ``age`` before ``at``."""
     folder = project_dir(tmp_path / "projects", agent.project_dir)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "c1a27877-0000.jsonl"
     with path.open("a", encoding="utf-8") as f:
-        f.write(_jsonl(rows, RECENT))
-    t = (NOW - age).timestamp()
+        f.write(_jsonl(rows, (at - timedelta(hours=2)).isoformat()))
+    t = (at - age).timestamp()
     os.utime(path, (t, t))
     return path
 

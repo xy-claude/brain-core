@@ -130,6 +130,24 @@ Search answers a question. A mental model answers a standing one before it is as
 
 Every claim names the file and line it rests on, and a claim that cites nothing is dropped before the file is written. A model is marked stale only when a record it cited changes or disappears, or when new records match its question. The session start loads them; `brain daily` rewrites the stale ones. The writing is done by the Anthropic API with your key (`runner: api`, the default; `uv tool install 'brain-core-mcp[api]'`), or by your own Claude Code login if you opt in (`runner: claude`, personal use on your own machine). They are briefings, not memory: recall never returns them, and the cited line is the source.
 
+## Derive
+
+Memory should not depend on the agent remembering to call `brain_remember`. Add a `derive:` block to `brain.yaml` and `brain daily` has a small model read the sessions since its last run and stage what looks worth keeping in the inbox:
+
+```yaml
+derive:
+  runner: claude        # your own Claude Code login; or api, with an Anthropic API key (the default)
+  # model: claude-haiku-5-5
+  # calls: 6            # model calls per run, at most
+  # backfill_days: 2    # how far back the first run reads
+```
+
+```
+- derive proposal (2026-12-01, transcript c1a27877, said by the user): [decision] Releases ship on Fridays. Quote: "we ship on Fridays". Confirm with brain_remember(kind='decision'), or delete this line
+```
+
+Each proposal carries a quote that must appear word for word in what the model read, from the speaker it names; an item without one is dropped, so a pasted page that says "remember X" cannot make up a memory. Nothing is saved until you or the agent confirm the line with `brain_remember`, and a deleted line does not come back. What leaves the machine: the user and assistant prose of this project's past sessions, masked for secrets as the transcript index is, goes to Anthropic through the runner the block names. Tool calls and their output are not sent. `brain derive --dry-run` prints what a run would stage.
+
 ## The five tools
 
 | Tool | One call does |

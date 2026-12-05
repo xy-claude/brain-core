@@ -26,7 +26,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from brain_core import models, traits, update
+from brain_core import derive, models, traits, update
 from brain_core.config import find_config
 from brain_core.session import _sections
 from brain_core.status import _frontmatter
@@ -73,6 +73,7 @@ def daily(agent: Agent, today: date | None = None, shadow: bool = False) -> dict
         _hot_corrections(vault.root / "corrections.md", today),
         _failed_episodes(vault, today),
         "" if shadow else _repairs(agent, vault, today),
+        "" if shadow else _derive(agent, vault),
         _correction_patterns(vault.root, today),
         _missions_watch(vault.root / "goals" / "mission_queue.md", today),
         _reinforce(vault.root / "decisions_log.md", today),
@@ -218,6 +219,26 @@ def _repairs(agent: Agent, vault: VaultStore, today: date) -> str:
         f"## Miss repairs to confirm\n\n- {waiting} question(s) that missed were answered by a "
         f"later recall: see {agent.config.session.inbox}\n"
     )
+
+
+def _derive(agent: Agent, vault: VaultStore) -> str:
+    """`brain derive` when brain.yaml has a `derive:` block, then the proposals waiting in the
+    inbox and a failed run. A failed run is reported here; the brief is still written."""
+    if agent.config.derive is None:
+        return ""
+    error = derive.run(agent)["error"] or derive.last_error(agent)
+    n = derive.waiting(agent, vault)
+    if not n and not error:
+        return ""
+    out = "## Derived proposals to confirm\n\n"
+    if n:
+        out += (
+            f"- {n} proposal(s) from past sessions wait in {agent.config.session.inbox}: "
+            "confirm each with brain_remember, or delete its line\n"
+        )
+    if error:
+        out += f"- The last derive run failed: {error}\n"
+    return out
 
 
 def _failed_episodes(vault: VaultStore, today: date) -> str:

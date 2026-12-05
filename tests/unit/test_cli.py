@@ -582,3 +582,48 @@ def test_doctor_names_a_backup_that_holds_text_the_mask_would_hide(
     line = next(ln for ln in report.splitlines() if ln.startswith("  backups    "))
     assert f"{kept.name} (1)" in line and "never edits a backup" in line, line
     assert kept.read_bytes() == was, "a backup is never rewritten"
+
+
+def test_cli_derive_off_says_how_to_turn_it_on(tmp_path: Path) -> None:
+    from brain_core.cli.init import init_agent
+
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas")])
+    assert r.exit_code == 0, r.output
+    assert "derive is off: add a derive: block to brain.yaml" in r.output
+
+
+def _derive_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: object) -> Path:
+    """An agent with one session to read; returns its inbox."""
+    from datetime import UTC, datetime
+
+    from brain_core import derive
+    from tests.unit.test_derive import SAID, make, session, vault_of
+
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID, at=datetime.now(UTC))
+    monkeypatch.setattr(derive, "runner_for", lambda agent: fake)
+    return vault_of(agent).root / agent.config.session.inbox
+
+
+def test_cli_derive_dry_run_prints_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_derive import ITEM, Fake
+
+    inbox = _derive_cli(tmp_path, monkeypatch, Fake([ITEM]))
+    held = inbox.read_bytes() if inbox.exists() else None
+    r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas"), "--dry-run"])
+    assert r.exit_code == 0, r.output
+    assert "- derive proposal (" in r.output and "[decision] Releases ship on Fridays." in r.output
+    assert "derived: 1 call(s), 0 staged, dropped 0 unquoted, 0 known, 0 secret" in r.output
+    assert (inbox.read_bytes() if inbox.exists() else None) == held
+
+
+def test_cli_derive_stages_and_a_failure_exits_non_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_derive import Fake
+
+    _derive_cli(tmp_path, monkeypatch, Fake(error="no claude"))
+    r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas")])
+    assert r.exit_code == 1
+    assert "derive failed: no claude" in r.output

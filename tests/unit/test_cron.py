@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from brain_core import Agent, cron
+from brain_core import Agent, cron, derive
 from brain_core.cli.init import init_agent
 from brain_core.stores.hindsight import HindsightStore
 
@@ -520,3 +520,81 @@ def test_warmup_points_at_recent_days_without_replaying_them(tmp_path: Path) -> 
     assert out.count("written note") == 18 and len(out) // 4 < 1100, "six cut lines per day"
     assert "brain_recall" in out
     assert _warmup(tmp_path / "none") == ""
+
+
+# ── brain derive in brain daily ───────────────────────────────────────────────
+
+
+def _derive_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: Any, **kw: Any) -> Agent:
+    from datetime import UTC, datetime
+
+    from tests.unit.test_derive import SAID, make, session
+
+    agent = make(tmp_path, **kw)
+    session(tmp_path, agent, SAID, at=datetime.now(UTC))  # daily reads the real clock
+    monkeypatch.setattr(derive, "runner_for", lambda agent: fake)
+    return agent
+
+
+def test_daily_without_a_derive_block_never_calls_a_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(agent: Agent) -> None:
+        raise AssertionError("no model without a derive: block")
+
+    agent = _derive_agent(tmp_path, monkeypatch, None, derive=False)
+    monkeypatch.setattr(derive, "runner_for", refuse)
+    with agent:
+        out = cron.daily(agent, TODAY)
+    assert "Derived proposals" not in Path(out["brief"]).read_text(encoding="utf-8")
+
+
+def test_daily_lists_waiting_proposals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_derive import ITEM, Fake
+
+    fake = Fake([ITEM])
+    agent = _derive_agent(tmp_path, monkeypatch, fake)
+    with agent:
+        out = cron.daily(agent, TODAY)
+    brief = Path(out["brief"]).read_text(encoding="utf-8")
+    assert len(fake.prompts) == 1
+    assert (
+        "## Derived proposals to confirm\n\n- 1 proposal(s) from past sessions wait in "
+        "inbox_staged.md: confirm each with brain_remember, or delete its line\n"
+    ) in brief
+
+
+def test_daily_reports_a_failed_derive_and_still_writes_the_brief(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_derive import Fake
+
+    agent = _derive_agent(tmp_path, monkeypatch, Fake(error="no claude"))
+    with agent:
+        out = cron.daily(agent, TODAY)
+    brief = Path(out["brief"]).read_text(encoding="utf-8")
+    assert brief.startswith("# Daily Brief — 2026-11-02")
+    assert "## Derived proposals to confirm\n\n- The last derive run failed: no claude\n" in brief
+
+
+def test_daily_shadow_does_not_derive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_derive import ITEM, Fake
+
+    fake = Fake([ITEM])
+    agent = _derive_agent(tmp_path, monkeypatch, fake)
+    with agent:
+        cron.daily(agent, TODAY, shadow=True)
+    assert fake.prompts == []
+
+
+def test_daily_derives_when_another_tool_writes_the_brief(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_derive import ITEM, Fake, vault_of
+
+    fake = Fake([ITEM])
+    agent = _derive_agent(tmp_path, monkeypatch, fake)
+    agent.config.cron.brief = False
+    with agent:
+        cron.daily(agent, TODAY)
+        assert derive.waiting(agent, vault_of(agent)) == 1

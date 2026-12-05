@@ -42,6 +42,8 @@ flowchart LR
   tools -. "optional" .-> hindsight
 ```
 
+- `brain derive` (opt-in with a `derive:` block; `brain daily` runs it): a small model reads the speech of past sessions from a cursor per transcript and stages quoted proposals under `## Derived proposals` in the inbox. It writes only the inbox and its own events; a proposal becomes memory when `brain_remember` confirms it.
+
 ## Writing a memory
 
 `brain_remember` files the line in the vault, then syncs. The vault append and the two database commits are separate steps, not one transaction. A crash between them is repaired by the next sync, which records the line late (as an ingest), never early.
