@@ -316,6 +316,49 @@ def test_page_in_data_dir_without_config_path(tmp_path: Path) -> None:
     assert path.exists()
 
 
+def test_retired_star_grouped_and_hidden(tmp_path: Path) -> None:
+    cfg, _data = two_facts(tmp_path)
+    with Agent.from_config(cfg) as agent:
+        a = "The orders database for the shop listens on port 5432"
+        b = "The orders database for the shop now listens on port 6432 after the move"
+        agent.brain_remember(a, "fact")
+        old = agent.brain_remember(b, "fact")["possible_change"]["id"][:16]
+        agent.brain_remember(b, "fact", supersedes=old)
+        agent.brain_recall("orders database port")  # the sync reads the supersedes line
+        path, graph = write_memory_page(agent)
+    stars = {n.id[:16]: n for n in graph.nodes}
+    assert stars[old].group == "Retired"
+    assert all(n.group != "Retired" for n in graph.nodes if n.id[:16] != old)
+    assert any(old in (e.source[:16], e.target[:16]) for e in graph.links if e.type == "causal")
+    assert payload(path.read_text())["hide"] == ["Retired"]
+
+
+def test_rejected_relation_dropped(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    cfg = tmp_path / "brain.yaml"
+    cfg.write_text(f"name: T\nstores:\n  vault: {vault}\n")
+    with Agent.from_config(cfg) as agent:
+        for p, o in (("USES: queue", "Kafka"), ("USES: cache", "Redis")):
+            agent.brain_remember("", "relation", subject="Shop App", predicate=p, object=o)
+    held = (vault / "relations.md").read_text().splitlines()
+    line = next(x for x in held if "Kafka" in x).removeprefix("- ").split(" (")[0]
+    (vault / "claim_reviews.md").write_text(f"# Claim reviews\n\n- reject: {line} | never used\n")
+    with Agent.from_config(cfg) as agent:
+        agent.brain_recall("what does the shop app use")  # the sync reads the review
+        g = build_memory_graph(agent.db, vectors=None)
+        assert pairs(g, "entity") == {("ent:Redis", "ent:Shop App")}
+        assert "ent:Kafka" not in {n.id for n in g.nodes}
+        # the rejection takes the relation, not the name: a memory that names it keeps its star
+        agent.brain_remember("Kafka was tried for the order queue and dropped", "fact")
+        g = build_memory_graph(agent.db, vectors=None)
+    fact = next(n.id for n in g.nodes if n.kind == "fact")
+    assert pairs(g, "entity") == {
+        ("ent:Redis", "ent:Shop App"),
+        (min(fact, "ent:Kafka"), max(fact, "ent:Kafka")),
+    }
+
+
 def test_template_ignores_memory_graph() -> None:
     lines = files("brain_core").joinpath("templates/agent/_gitignore").read_text().splitlines()
     assert "memory-graph.html" in lines

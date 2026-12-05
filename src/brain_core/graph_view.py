@@ -13,6 +13,7 @@ import html
 import json
 import re
 from collections import Counter, defaultdict
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from importlib.resources import files
 from itertools import pairwise
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
 from brain_core.storage.db import Database
+from brain_core.stores.vault import VaultStore
 
 if TYPE_CHECKING:
     import numpy as np
@@ -35,6 +37,13 @@ Vectors = tuple[list[str], "NDArray[np.float32] | None"]
 TERMS = {"nodes": "Memories", "groups": "Topics", "search": "Search memories, files, topics"}
 
 _GROUPS = {"decision": "Decisions", "correction": "Corrections", "episode": "Episodes"}
+RETIRED = "Retired"  # a group the page starts with hidden
+# relations.md lines whose every claim a person rejected, as recall reads them
+_REJECTED = (
+    "SELECT ce.record_id FROM claim_evidence ce JOIN claims c ON c.id = ce.claim_id "
+    "WHERE ce.source_id = 'vault:relations.md' "
+    "GROUP BY ce.record_id HAVING SUM(c.lifecycle <> 'rejected') = 0"
+)
 _MARKS = re.compile(r"\*\*|`|\[\[|\]\]")
 _LABEL = 110  # characters of a star's text shown as its label
 _SHORT = 16  # the short record id record_links holds (see models.py)
@@ -68,12 +77,14 @@ def build_memory_graph(
     db: Database,
     *,
     vectors: Vectors | None,
+    retired: AbstractSet[str] = frozenset(),
     k: int = 3,
     floor: float = 0.62,
     block: int = 512,
 ) -> MemoryGraph:
     """The constellation of the records in ``db``, the same on every run. ``vectors`` is
-    ``VectorIndex.matrix()``, or None when the brain has no vectors store."""
+    ``VectorIndex.matrix()``, or None when the brain has no vectors store. A star whose short
+    id is in ``retired`` (``VaultStore.retired()``) goes in the group the page hides."""
     nodes: list[MemoryNode] = []
     texts: dict[str, str] = {}  # record star -> its whole text, marks removed
     days: defaultdict[str, list[str]] = defaultdict(list)
@@ -88,8 +99,11 @@ def build_memory_graph(
         d = json.loads(row["record"])
         text = _MARKS.sub("", d.get("text") or "").strip()
         domain = (d.get("domain") or "").strip()
-        group = _GROUPS.get(kind) or (
-            domain if domain and "YYYY" not in domain else f"{kind.title()}s"
+        group = (
+            RETIRED
+            if rid[:_SHORT] in retired
+            else _GROUPS.get(kind)
+            or (domain if domain and "YYYY" not in domain else f"{kind.title()}s")
         )
         day = str(d.get("date") or "")
         label = text[:_LABEL] + ("…" if len(text) > _LABEL else "")
@@ -119,14 +133,14 @@ def build_memory_graph(
     def clean(name: str) -> str:
         return name.replace("[[", "").replace("]]", "").strip()
 
+    rejected = {str(r[0]) for r in db.fetchall(_REJECTED)}
     rels = [
-        (clean(r["subject"]), clean(r["object"]))
-        for r in db.fetchall("SELECT subject, object FROM relations ORDER BY rowid")
+        (clean(r["subject"]), clean(r["object"]), r["id"] in rejected)
+        for r in db.fetchall("SELECT id, subject, object FROM relations ORDER BY rowid")
     ]
-    entities = sorted({e for pair in rels for e in pair if e})
-    nodes += [MemoryNode(f"ent:{e}", e, "entity", "Entities", "", "relations.md") for e in entities]
-    for s, o in rels:
-        if s and o:
+    entities = sorted({e for s, o, _ in rels for e in (s, o) if e})
+    for s, o, no in rels:
+        if s and o and not no:
             link(f"ent:{s}", f"ent:{o}", "entity")
     # a short name ("API") would match too much text; "atlas-v2" is not "Atlas"
     named = [
@@ -147,6 +161,13 @@ def build_memory_graph(
         if new and old:  # a row naming no current record is history, not a star
             link(new, old, "causal")
 
+    # an entity only a rejected relation named, and no memory names, has no star
+    linked = {x for a, b, _ in links for x in (a, b)}
+    nodes += [
+        MemoryNode(f"ent:{e}", e, "entity", "Entities", "", "relations.md")
+        for e in entities
+        if f"ent:{e}" in linked
+    ]
     return MemoryGraph(nodes, [MemoryLink(a, b, t) for a, b, t in sorted(links)], notes)
 
 
@@ -207,6 +228,7 @@ def render_memory_page(graph: MemoryGraph, title: str) -> str:
         "nodes": nodes,
         "links": links,
         "terms": TERMS,
+        "hide": [RETIRED],
     }
     # memory text may hold "</script>" or "<!--": no "<" reaches the page raw
     data = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
@@ -233,7 +255,9 @@ def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
         vectors = index.matrix() if index is not None else None
     except ImportError:
         vectors = ([], None)  # the builder checks numpy first and says it is missing
-    graph = build_memory_graph(agent.db, vectors=vectors)
+    vault = next((s for s in agent.stores if isinstance(s, VaultStore)), None)
+    retired = vault.retired() if vault is not None else set()
+    graph = build_memory_graph(agent.db, vectors=vectors, retired=retired)
     folder = agent.config_path.parent if agent.config_path else agent.data_dir
     path = folder / "memory-graph.html"
     path.write_text(render_memory_page(graph, f"{agent.name} memory"), encoding="utf-8")
