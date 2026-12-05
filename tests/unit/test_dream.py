@@ -282,10 +282,11 @@ def test_the_lines_have_the_fixed_shape() -> None:
     ]
 
 
-def test_the_key_ignores_citation_order_and_the_day() -> None:
+def test_the_key_ignores_citation_order_the_day_and_the_words() -> None:
     one = Proposal("pattern", ("a" * 16, "b" * 16), "pattern", "Moves often.", DAY, ())
     two = Proposal("pattern", ("b" * 16, "a" * 16), "pattern", "Moves often.", "2027-01-01", ())
     assert one.key() == two.key() and len(one.key()) == 16
+    assert one.key() == Proposal("pattern", one.ids, "pattern", "Changes often.", DAY, ()).key()
     assert one.key() != Proposal("merge", one.ids, "pattern", one.text, DAY, ()).key()
 
 
@@ -551,3 +552,17 @@ def test_a_failed_group_is_the_one_sent_again(tmp_path: Path) -> None:
     good = Fake()
     run(agent, run=good, now=LATER)
     assert good.prompts == [asked[1]]
+
+
+def test_a_deleted_proposal_reworded_is_not_staged_again(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    vault = vault_of(agent)
+    a, b, c = "a" * 16, "b" * 16, "c" * 16
+    p = Proposal("pattern", (a, b), "pattern", "Moves often.", DAY, ())
+    assert stage(agent, vault, [p]) == 1
+    inbox = vault.root / agent.config.session.inbox
+    inbox.write_text(inbox.read_text(encoding="utf-8").replace(p.line() + "\n", ""), "utf-8")
+    reworded = Proposal("pattern", (b, a), "pattern", "Changes the deploy day often.", DAY, ())
+    assert stage(agent, vault, [reworded]) == 0
+    other = Proposal("pattern", (a, c), "pattern", "Moves often.", DAY, ())
+    assert stage(agent, vault, [other]) == 1

@@ -15,11 +15,10 @@ import json
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
-from brain_core import graph_view, models, recall, remember
+from brain_core import graph_view, models, recall
 from brain_core.derive import _jaccard
-from brain_core.stores.base import Kind
 from brain_core.stores.vault import VaultStore, read_text, refuses_write
 
 if TYPE_CHECKING:
@@ -167,9 +166,9 @@ class Proposal:
         )
 
     def key(self) -> str:
-        """The same proposal staged twice has one key, so a deleted line never comes back."""
-        said = remember.core(self.text, cast(Kind, self.kind))
-        raw = f"{self.action}\n{','.join(sorted(self.ids))}\n{said}"
+        """One key per action on one set of parents, whatever the words: a deleted line does
+        not come back when the group is sent again and the model words it another way."""
+        raw = f"{self.action}\n{','.join(sorted(self.ids))}"
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
