@@ -251,6 +251,22 @@ def test_page_payload_round_trip() -> None:
     assert '<meta name="generator" content="brain-core memory-constellation">' in page
 
 
+def test_payload_counts_memories() -> None:
+    graph = MemoryGraph(
+        [
+            MemoryNode("r1", "Atlas uses SQLite", "fact", "storage", "2026-01-02", "facts.md"),
+            MemoryNode("r2", "Atlas ships weekly", "fact", "Facts", "2026-01-02", "facts.md"),
+            MemoryNode("d1", "Keep one database", "decision", "Decisions", "2026-01-02", "d.md"),
+            MemoryNode("ent:Atlas", "Atlas", "entity", "Entities", "", "relations.md"),
+            MemoryNode("ent:SQLite", "SQLite", "entity", "Entities", "", "relations.md"),
+        ],
+        [],
+    )
+    p = payload(render_memory_page(graph, "t"))
+    assert p["counts"] == {"nodes": 3}
+    assert p["terms"]["stars"] == "stars"
+
+
 def test_script_breakout_escaped() -> None:
     label = '</script><!--"x"'
     graph = MemoryGraph([MemoryNode("r1", label, "fact", "Facts", "2026-01-02", "facts.md")], [])

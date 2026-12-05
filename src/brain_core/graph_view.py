@@ -34,7 +34,12 @@ LinkType = Literal["semantic", "temporal", "entity", "causal"]
 Vectors = tuple[list[str], "NDArray[np.float32] | None"]
 
 # the viewer's words for this page; graphify pages keep "Nodes" and "Communities"
-TERMS = {"nodes": "Memories", "groups": "Topics", "search": "Search memories, files, topics"}
+TERMS = {
+    "nodes": "Memories",
+    "groups": "Topics",
+    "search": "Search memories, files, topics",
+    "stars": "stars",  # the canvas footer counts every star, entities too
+}
 
 _GROUPS = {"decision": "Decisions", "correction": "Corrections", "episode": "Episodes"}
 RETIRED = "Retired"  # a group the page starts with hidden
@@ -228,6 +233,7 @@ def render_memory_page(graph: MemoryGraph, title: str) -> str:
         "nodes": nodes,
         "links": links,
         "terms": TERMS,
+        "counts": {"nodes": sum(n.kind != "entity" for n in graph.nodes)},  # memories only
         "hide": [RETIRED],
     }
     # memory text may hold "</script>" or "<!--": no "<" reaches the page raw
