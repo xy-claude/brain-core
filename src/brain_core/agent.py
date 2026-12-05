@@ -135,6 +135,15 @@ class Agent:
     def current_session(self) -> str | None:
         return self._current_session
 
+    @property
+    def project_dir(self) -> Path:
+        """The project this memory serves: brain.yaml's folder, or the folder above it when that
+        is a brain/ folder (the visible layout). Claude Code runs there."""
+        if self.config_path is None:
+            return Path.cwd()
+        d = self.config_path.parent
+        return d.parent if d.name == "brain" else d
+
     def resolve(self, p: Path | str) -> Path:
         """A path from brain.yaml: ``~`` expanded, relative ones anchored at the yaml's folder."""
         base = self.config_path.parent if self.config_path else Path.cwd()
@@ -178,7 +187,7 @@ class Agent:
                     if isinstance(s.transcripts_cwd, list)
                     else [s.transcripts_cwd]
                 )
-                roots = [self.resolve(c) for c in cwds if c] or [self.config_path.parent]
+                roots = [self.resolve(c) for c in cwds if c] or [self.project_dir]
                 self._stores.append(TranscriptStore(self._db, s.transcripts, roots))
             if s.notes:
                 self._stores.append(NotesStore([self._root(p) for p in s.notes], index))

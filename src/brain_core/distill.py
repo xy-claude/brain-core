@@ -124,7 +124,7 @@ def allowed_file(agent: Agent, vault: VaultStore, source: str) -> Path:
     checked as written before anything on disk is touched (on Windows a \\\\host\\share path
     opens a network session), then again once links are followed."""
     path = Path(source).expanduser()
-    home = agent.config_path.parent if agent.config_path else Path.cwd()
+    home = agent.project_dir
     roots = [home, vault.root, *(Path(a).expanduser() for a in agent.config.capture.allow)]
     # the roots in both spellings: ~/Downloads may be a link to another volume, /tmp is /private/tmp
     spelled = [Path(os.path.abspath(r)) for r in roots] + [r.resolve() for r in roots]

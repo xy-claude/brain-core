@@ -7,6 +7,7 @@ Pydantic v2 validates the schema; unknown fields fail at load time, not at first
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Literal, Self
 
@@ -269,3 +270,30 @@ class BrainConfig(BaseModel):
                 f"got {type(data).__name__}"
             )
         return cls.model_validate(data)
+
+
+def find_config(path: Path = Path(), *, start: Path | None = None) -> Path | None:
+    """The brain.yaml for ``path``: the file itself, or <dir>/brain/brain.yaml, else
+    <dir>/brain.yaml. For the default path (.), the same two checks in each folder from ``start``
+    ($CLAUDE_PROJECT_DIR, else the working directory) upward, stopping below the home folder: a
+    session opened in a repo inside a workspace finds the workspace's memory. None when none."""
+
+    def at(d: Path) -> Path | None:
+        found = (c for c in (d / "brain" / "brain.yaml", d / "brain.yaml") if c.is_file())
+        return next(found, None)
+
+    if path.is_file():
+        return path
+    if path != Path():
+        return at(path)
+    start = (start or Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())).expanduser()
+    start = start.resolve()
+    home = Path.home().resolve()
+    for d in (start, *start.parents):
+        if d == home or d == Path(d.anchor):
+            break  # never a brain.yaml in the home folder or the root for every folder below
+        if found := at(d):
+            return found
+        if home not in d.parents:
+            break  # outside the home folder only the start folder itself counts
+    return None

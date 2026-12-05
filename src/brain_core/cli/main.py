@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import os
 import re
 import sys
 from pathlib import Path
@@ -14,6 +13,7 @@ import typer
 from brain_core import __version__, recall
 from brain_core.agent import Agent
 from brain_core.cli.init import init_agent
+from brain_core.config import find_config
 from brain_core.embed import EmbedUnavailable
 from brain_core.journal import Journal
 from brain_core.status import backups_unmasked, unmasked
@@ -236,25 +236,8 @@ def cron_cmd(
 
 
 def _find(path: Path) -> Path | None:
-    """The brain.yaml for ``path``: the file itself, or <dir>/brain.yaml. For the default path
-    (.) with none there, the nearest brain.yaml in a folder above $CLAUDE_PROJECT_DIR (else the
-    working directory), stopping below the home folder: a session opened in a repo inside a
-    workspace finds the workspace's memory. None when there is none."""
-    if path.is_file():
-        return path
-    if path != Path():
-        cfg = path / "brain.yaml"
-        return cfg if cfg.is_file() else None
-    start = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()).expanduser().resolve()
-    home = Path.home().resolve()
-    for d in (start, *start.parents):
-        if d == home or d == Path(d.anchor):
-            break  # never a brain.yaml in the home folder or the root for every folder below
-        if (d / "brain.yaml").is_file():
-            return d / "brain.yaml"
-        if home not in d.parents:
-            break  # outside the home folder only the start folder itself counts
-    return None
+    """The brain.yaml for ``path`` (see config.find_config)."""
+    return find_config(path)
 
 
 def _open(path: Path, quiet: bool = False) -> Agent:
@@ -938,7 +921,7 @@ def desktop_cmd(
     """Connect this agent to the Claude desktop app (macOS, Windows): same memory, five tools."""
     from brain_core import desktop
 
-    if not (path if path.is_file() else path / "brain.yaml").exists():  # a dir or a yaml, as serve
+    if find_config(path.resolve()) is None:  # a dir or a yaml, as serve
         typer.echo(f"ERROR: no brain.yaml at {path}", err=True)
         raise typer.Exit(code=1)
     targets = [config] if config else desktop.config_paths()

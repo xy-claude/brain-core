@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from brain_core import models, traits, update
+from brain_core.config import find_config
 from brain_core.session import _sections
 from brain_core.status import _frontmatter
 from brain_core.stores.hindsight import HindsightStore
@@ -560,7 +561,7 @@ OWNER = ".workspace"  # in a journal backup folder: the workspace whose backups 
 
 
 def _workspace(agent: Agent) -> str:
-    return str((agent.config_path.parent if agent.config_path else agent.data_dir).resolve())
+    return str((agent.project_dir if agent.config_path else agent.data_dir).resolve())
 
 
 def journal_backup(agent: Agent, today: date | None = None) -> str:
@@ -756,7 +757,7 @@ def _crontab_dir_live(line: str) -> bool:
         return True  # unreadable: assume it is someone's
     for i, a in enumerate(args[:-1]):
         if a in ("daily", "weekly"):
-            return (Path(args[i + 1]) / "brain.yaml").is_file()
+            return find_config(Path(args[i + 1])) is not None
     return True
 
 
@@ -943,7 +944,7 @@ def install(
 ) -> list[str]:
     """Write the plists (and bootstrap them unless ``load=False``). Returns their paths.
     ``say`` receives one line before each slow step, so a caller can show what is happening."""
-    agent_dir = agent.config_path.parent if agent.config_path else Path.cwd()
+    agent_dir = agent.project_dir
     brain_bin = shutil.which("brain") or str(Path(sys.executable).with_name("brain"))
     logs = agent.data_dir / "logs"  # a workspace keeps its data in .brain/data, not ./data
     logs.mkdir(parents=True, exist_ok=True)
@@ -982,7 +983,7 @@ def install(
         # the label is the name: a job of another workspace with this name would be replaced
         other = _plist_dir(launch_dir / f"{label}.plist")
         # a job left by a workspace that is gone (moved, deleted) is replaced; a live one is not
-        if other and not _same(str(other), str(agent_dir)) and (other / "brain.yaml").is_file():
+        if other and not _same(str(other), str(agent_dir)) and find_config(other) is not None:
             raise RuntimeError(
                 f"{launch_dir / f'{label}.plist'} runs the workspace at {other}, which has the "
                 "same `name:`: give this one its own name in brain.yaml"

@@ -13,6 +13,7 @@ from string import Template
 from typing import Any
 
 from brain_core.cli.init import PACK
+from brain_core.config import find_config
 
 HOOKS: dict[str, str] = {
     "SessionStart": "brief --hook",
@@ -47,8 +48,9 @@ def adopt_agent(
 ) -> dict[str, Any]:
     path = path.resolve()
     out: dict[str, Any] = {}
-    cfg = path / "brain.yaml"
-    if cfg.exists() and not force:
+    found = find_config(path)  # brain/brain.yaml or brain.yaml: an agent already
+    cfg = found if found and not force else path / "brain.yaml"
+    if found and not force:
         out["brain.yaml"] = "kept"
     else:
         cfg.write_text(
