@@ -640,6 +640,22 @@ def test_a_held_lock_ends_the_wait_and_keeps_the_brief(
         os.close(fd)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="flock")
+def test_a_lock_error_other_than_a_held_lock_is_not_waited_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+    import fcntl
+
+    def no_locks(fd: int, op: int) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")  # a filesystem without flock
+
+    monkeypatch.setattr(fcntl, "flock", no_locks)
+    with pytest.raises(OSError) as raised, _Lock(tmp_path / "x", wait=1.0):
+        pass
+    assert raised.type is OSError and raised.value.errno == errno.ENOLCK
+
+
 # ── fixes from the branch review ──────────────────────────────────────────────
 
 

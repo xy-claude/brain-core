@@ -7,6 +7,7 @@ dated, idempotent, append-only forms the schema defines.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -979,6 +980,10 @@ def _into_section(text: str, section: str, new: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# what a non-blocking lock attempt raises while another process holds the lock
+_HELD = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK)
+
+
 def _lock_dir() -> Path:
     return Path.home() / ".cache" / "brain-core" / "locks"
 
@@ -1010,12 +1015,15 @@ class _Lock:
                     else:
                         fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     return self
-                except OSError:
+                except OSError as e:
                     left = end - time.monotonic()
-                    if left <= 0:
-                        os.close(self.fd)
-                        raise TimeoutError(f"held for {self.wait:g} s: {self.path}") from None
-                    time.sleep(min(1.0, left))
+                    if e.errno in _HELD and left > 0:
+                        time.sleep(min(1.0, left))
+                        continue
+                    os.close(self.fd)
+                    if e.errno not in _HELD:  # no lock support here: waiting cannot help
+                        raise
+                    raise TimeoutError(f"held for {self.wait:g} s: {self.path}") from None
         if sys.platform == "win32":
             # shortcut: LK_LOCK retries once a second for 10 s then raises, upgrade to a retry
             # loop if a Windows user ever reports a lock error
