@@ -46,6 +46,7 @@ TEXT_CHARS = 300
 QUOTE_CHARS = 200
 KNOWN_JACCARD = 0.6  # token overlap with a held record of the kind: already known
 QUIET_MINUTES = 30  # a transcript written to more recently is a session still running
+MAX_AGE_DAYS = 14  # a run never reads further back, however long derive was off
 TIMEOUT = 300.0  # seconds one model call may take
 SECTION = "Derived proposals"
 KINDS = ("fact", "decision", "correction", "pattern")
@@ -64,6 +65,7 @@ class Chunk:
     rows: list[Row]
     saved: list[str]  # what the session already saved with brain_remember
     end_line: int  # lines of the file read once this chunk is done
+    end_offset: int | None = None  # bytes of the file read once this chunk is done
 
 
 @dataclass(frozen=True)
@@ -89,30 +91,36 @@ class Proposal:
         return hashlib.sha256(f"{self.kind}\n{said}".encode()).hexdigest()[:16]
 
 
-def chunks(path: Path, start: int, epoch: datetime) -> Iterator[Chunk]:
+def chunks(path: Path, start: int, epoch: datetime, offset: int | None = None) -> Iterator[Chunk]:
     """The speech rows after line ``start``, in chunks of up to CHUNK_CHARS cut between lines.
-    Tool rows, compaction summaries and rows older than ``epoch`` are skipped; a line without
-    its newline is still being written, and reading stops there."""
+    ``offset``, the bytes of those ``start`` lines, skips them without reading. Tool rows,
+    compaction summaries and rows older than ``epoch`` are skipped; a line without its newline
+    is still being written, and reading stops there. New lines without speech still end in a
+    chunk, with no rows, so the cursor moves past them."""
     epoch = epoch if epoch.tzinfo else epoch.replace(tzinfo=UTC)
     rows: list[Row] = []
     saved: list[str] = []
-    size = done = 0
+    size = done = pos = 0
     own: set[str] = set()
     with path.open("rb") as fh:
+        if offset is not None:
+            fh.seek(offset)
+            done, pos = start, offset
         for raw in fh:
             if not raw.endswith(b"\n"):
                 break
             done += 1
+            pos += len(raw)
             if done <= start:
                 continue
             new, more = _speech(raw, path.stem, own, epoch)
             grow = sum(len(r.text) for r in new)
             if rows and size + grow > CHUNK_CHARS:
-                yield Chunk(rows, saved, done - 1)
+                yield Chunk(rows, saved, done - 1, pos - len(raw))
                 rows, saved, size = [], [], 0
             rows, saved, size = rows + new, saved + more, size + grow
-    if rows:
-        yield Chunk(rows, saved, done)
+    if done > start:
+        yield Chunk(rows, saved, done, pos)
 
 
 def _speech(raw: bytes, stem: str, own: set[str], epoch: datetime) -> tuple[list[Row], list[str]]:
@@ -256,13 +264,17 @@ def _fresh(agent: Agent, proposals: list[Proposal]) -> list[Proposal]:
     return list(out.values())
 
 
-def _cursor(agent: Agent, path: Path) -> int:
+def _cursor(agent: Agent, path: Path) -> tuple[int, int | None]:
+    """Lines and bytes of ``path`` the last run read; no bytes for a cursor without them."""
     row = agent.db.fetchone(
-        "SELECT json_extract(payload, '$.line') AS line FROM events WHERE event_type = 'derive' "
+        "SELECT json_extract(payload, '$.line') AS line, json_extract(payload, '$.offset') AS "
+        "offset FROM events WHERE event_type = 'derive' "
         "AND json_extract(payload, '$.transcript') = ? ORDER BY id DESC LIMIT 1",
         (str(path),),
     )
-    return int(row["line"] or 0) if row else 0
+    if not row:
+        return 0, None
+    return int(row["line"] or 0), None if row["offset"] is None else int(row["offset"])
 
 
 def run(
@@ -284,6 +296,7 @@ def run(
         "dropped": dict.fromkeys(("unquoted", "known", "secret", "invalid"), 0),
         "error": None,
         "skipped": None,
+        "backlog": False,  # the call cap stopped the run before the last chunk
         "lines": [],
     }
     cfg = agent.config.derive
@@ -306,6 +319,7 @@ def run(
         epoch = now - timedelta(days=cfg.backfill_days)
         if not dry_run:
             agent.log_event("derive_epoch", {"at": epoch.isoformat()})
+    floor = max(epoch, now - timedelta(days=MAX_AGE_DAYS))  # derive off for months reads 14 days
     if transcript is not None:
         paths = [transcript.expanduser().absolute()]
     else:
@@ -321,14 +335,22 @@ def run(
             return _failed(agent, out, "", error, dry_run)
         for path in paths:
             try:
-                mtime = path.stat().st_mtime
-                if transcript is None and now.timestamp() - mtime < QUIET_MINUTES * 60:
+                st = path.stat()
+                if transcript is None and now.timestamp() - st.st_mtime < QUIET_MINUTES * 60:
                     continue  # a session still running; the next run reads it
-                if mtime < epoch.timestamp():
-                    continue  # last written before the epoch: all of it is backlog
-                for chunk in chunks(path, _cursor(agent, path), epoch):
+                if st.st_mtime < floor.timestamp():
+                    if transcript is not None:
+                        out["skipped"] = f"{path.name} is older than the start date {floor.date()}"
+                    continue  # last written before the floor: all of it is backlog
+                line, offset = _cursor(agent, path)
+                if offset == st.st_size:
+                    continue  # unchanged since the last run
+                if offset is not None and offset > st.st_size:
+                    line, offset = 0, 0  # a shorter file took its place: read it all
+                for chunk in chunks(path, line, floor, offset):
                     if any(r.role == "user" for r in chunk.rows):
                         if out["calls"] >= cfg.calls:
+                            out["backlog"] = True
                             return out  # the rest waits for the next run
                         ask = ask or runner_for(agent)
                         try:
@@ -349,7 +371,14 @@ def run(
                         else:
                             out["staged"] += stage(agent, vault, kept)
                     if not dry_run:
-                        agent.log_event("derive", {"transcript": str(path), "line": chunk.end_line})
+                        agent.log_event(
+                            "derive",
+                            {
+                                "transcript": str(path),
+                                "line": chunk.end_line,
+                                "offset": chunk.end_offset,
+                            },
+                        )
             except OSError as e:  # one file the disk cannot give does not stop the run
                 _failed(agent, out, str(path), f"{path.name}: {e}", dry_run)
     return out

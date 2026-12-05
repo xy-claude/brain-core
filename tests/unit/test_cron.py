@@ -577,6 +577,36 @@ def test_daily_reports_a_failed_derive_and_still_writes_the_brief(
     assert "## Derived proposals to confirm\n\n- The last derive run failed: no claude\n" in brief
 
 
+def test_daily_says_why_derive_reads_nothing_without_transcripts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_derive import Fake
+
+    agent = _derive_agent(tmp_path, monkeypatch, Fake(), transcripts=False)
+    with agent:
+        out = cron.daily(agent, TODAY)
+    brief = Path(out["brief"]).read_text(encoding="utf-8")
+    assert (
+        "- Derive is on but stores.transcripts is not set: there are no sessions to read\n"
+    ) in brief
+
+
+def test_daily_says_derive_reached_its_call_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from tests.unit.test_derive import Fake, session
+
+    agent = _derive_agent(tmp_path, monkeypatch, Fake(), extra={"calls": 1})
+    rows = [("user", f"row {i} " + "word " * 400) for i in range(30)]
+    session(tmp_path, agent, rows, at=datetime.now(UTC))
+    with agent:
+        out = cron.daily(agent, TODAY)
+    brief = Path(out["brief"]).read_text(encoding="utf-8")
+    assert "- Derive reached its call cap; older sessions wait for the next run\n" in brief
+
+
 def test_daily_shadow_does_not_derive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.unit.test_derive import ITEM, Fake
 

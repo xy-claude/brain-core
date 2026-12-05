@@ -638,6 +638,24 @@ def test_cli_derive_failure_exits_non_zero(tmp_path: Path, monkeypatch: pytest.M
     assert "derive failed: no claude" in r.output
 
 
+def test_cli_derive_names_an_old_transcript(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    import time
+
+    from tests.unit.test_derive import Fake
+
+    inbox = _derive_cli(tmp_path, monkeypatch, Fake())
+    path = next((tmp_path / "projects").rglob("*.jsonl"))
+    t = time.time() - 30 * 86400
+    os.utime(path, (t, t))
+    r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas"), "--transcript", str(path)])
+    assert r.exit_code == 0, r.output
+    assert f"\nskipped: {path.name} is older than the start date 20" in "\n" + r.output
+    assert not inbox.exists() or "derive proposal" not in inbox.read_text(encoding="utf-8")
+
+
 def test_cli_derive_refuses_a_missing_transcript(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -131,7 +131,7 @@ def test_a_line_without_newline_is_not_read(tmp_path: Path) -> None:
 
 def test_rows_before_the_epoch_are_not_read(tmp_path: Path) -> None:
     path = _file(tmp_path, [("user", "An old request from January.", "2026-01-01T10:00:00Z")])
-    assert list(chunks(path, 0, datetime(2026, 6, 1, tzinfo=UTC))) == []
+    assert [c.rows for c in chunks(path, 0, datetime(2026, 6, 1, tzinfo=UTC))] == [[]]
 
 
 def test_a_compaction_summary_is_not_read_as_the_user(tmp_path: Path) -> None:
@@ -457,14 +457,24 @@ def test_the_first_run_sets_the_epoch_from_backfill_days(tmp_path: Path) -> None
     assert epoch.payload["at"] == (NOW - timedelta(days=2)).isoformat()
 
 
-def test_a_transcript_older_than_the_epoch_is_not_opened(tmp_path: Path) -> None:
+def never_open(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Fail the test if the transcript called ``name`` is opened: derive reads with Path.open."""
+    real = Path.open
+
+    def guard(self: Path, *args: Any, **kw: Any) -> Any:
+        assert self.name != name, f"{name} was opened"
+        return real(self, *args, **kw)
+
+    monkeypatch.setattr(Path, "open", guard)
+
+
+def test_a_transcript_older_than_the_epoch_is_not_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     agent = make(tmp_path)
     path = session(tmp_path, agent, SAID, age=timedelta(days=30))
-    path.chmod(0o000)  # opened, it would raise
-    try:
-        assert run(agent, run=Fake(), now=NOW)["error"] is None
-    finally:
-        path.chmod(0o644)
+    never_open(monkeypatch, path.name)
+    assert run(agent, run=Fake(), now=NOW)["error"] is None
 
 
 def test_an_unreadable_transcript_is_reported_not_raised(tmp_path: Path) -> None:
@@ -522,6 +532,82 @@ def test_the_run_holds_the_machine_lock_while_the_model_runs(
     fd = os.open(lock, os.O_RDWR)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # free again after the run
     os.close(fd)
+
+
+# ── deferred minors: skips, backlog, a moving floor, byte offsets ──────────────
+
+
+def test_a_named_old_transcript_is_reported(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    path = session(tmp_path, agent, SAID, age=timedelta(days=30))
+    fake = Fake()
+    out = run(agent, run=fake, transcript=path, now=NOW)
+    assert out["skipped"] == f"{path.name} is older than the start date 2026-12-04"
+    assert fake.prompts == []
+
+
+def test_a_capped_run_reports_its_backlog(tmp_path: Path) -> None:
+    agent = make(tmp_path, {"calls": 1})
+    session(tmp_path, agent, [("user", f"row {i} " + "word " * 400) for i in range(30)])
+    assert run(agent, run=Fake(), now=NOW)["backlog"] is True
+    assert run(agent, run=Fake(), now=NOW)["backlog"] is False  # the second chunk, read
+
+
+def test_rows_older_than_fourteen_days_are_never_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = make(tmp_path)
+    agent.log_event("derive_epoch", {"at": (NOW - timedelta(days=60)).isoformat()})
+    session(
+        tmp_path,
+        agent,
+        [
+            ("user", "A request from twenty days back.", (NOW - timedelta(days=20)).isoformat()),
+            ("user", "A request from three days back.", (NOW - timedelta(days=3)).isoformat()),
+        ],
+    )
+    old = project_dir(tmp_path / "projects", agent.project_dir) / "0ld00000-0000.jsonl"
+    old.write_text(_jsonl(SAID), encoding="utf-8")
+    t = (NOW - timedelta(days=20)).timestamp()
+    os.utime(old, (t, t))  # written after the epoch, before the floor: never opened
+    never_open(monkeypatch, old.name)
+    fake = Fake()
+    run(agent, run=fake, now=NOW)
+    assert len(fake.prompts) == 1
+    assert "three days" in fake.prompts[0] and "twenty days" not in fake.prompts[0]
+
+
+def test_an_unchanged_transcript_is_not_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = make(tmp_path)
+    path = session(tmp_path, agent, SAID)
+    fake = Fake()
+    run(agent, run=fake, now=NOW)
+    assert agent.recent_events(event_type="derive")[0].payload["offset"] == path.stat().st_size
+    never_open(monkeypatch, path.name)
+    assert run(agent, run=fake, now=NOW)["error"] is None
+    assert len(fake.prompts) == 1
+
+
+def test_a_shrunk_transcript_is_read_from_the_start(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    path = session(tmp_path, agent, SAID)
+    fake = Fake()
+    run(agent, run=fake, now=NOW)
+    path.unlink()
+    session(tmp_path, agent, [("user", "A new file, shorter.")])
+    run(agent, run=fake, now=NOW)
+    assert len(fake.prompts) == 2 and "shorter" in fake.prompts[1]
+
+
+def test_a_speechless_tail_moves_the_cursor_to_the_end(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID)
+    run(agent, run=Fake(), now=NOW)
+    path = session(tmp_path, agent, [("assistant", BASH)])  # only a tool call after the cursor
+    run(agent, run=Fake(), now=NOW)
+    assert agent.recent_events(event_type="derive")[0].payload["offset"] == path.stat().st_size
 
 
 # ── fixes from the branch review ──────────────────────────────────────────────

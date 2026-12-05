@@ -226,12 +226,20 @@ def _derive(agent: Agent, vault: VaultStore) -> str:
     inbox and a failed run. A failed run is reported here; the brief is still written."""
     if agent.config.derive is None:
         return ""
+    notes = ""
     try:
-        error = derive.run(agent)["error"] or derive.last_error(agent)
+        ran = derive.run(agent)
+        error = ran["error"] or derive.last_error(agent)
+        if ran["skipped"] == "stores.transcripts is not set":
+            notes += (
+                "- Derive is on but stores.transcripts is not set: there are no sessions to read\n"
+            )
+        if ran["backlog"]:
+            notes += "- Derive reached its call cap; older sessions wait for the next run\n"
     except Exception as e:  # whatever derive does, the brief is written
         error = f"{type(e).__name__}: {e}"
     n = derive.waiting(agent, vault)
-    if not n and not error:
+    if not n and not error and not notes:
         return ""
     out = "## Derived proposals to confirm\n\n"
     if n:
@@ -239,6 +247,7 @@ def _derive(agent: Agent, vault: VaultStore) -> str:
             f"- {n} proposal(s) from past sessions wait in {agent.config.session.inbox}: "
             "confirm each with brain_remember, or delete its line\n"
         )
+    out += notes
     if error:
         out += f"- The last derive run failed: {error}\n"
     return out
