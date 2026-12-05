@@ -335,14 +335,14 @@ It moves `brain.yaml`, `traits.yaml` and `memory-graph.html` (from the data fold
 
 ### Unattended runs
 
-A scheduled job that runs `claude -p` in a project (a nightly report, a batch job) goes through the same hooks as you do: it gets the brief, its prompt lands in the day's session file, and its failed commands search past sessions. To keep such a run out of memory, set `BRAIN_HOOKS=off` in the job's own script, before the `claude` call:
+A scheduled job that runs `claude -p` in a project (a nightly report, a batch job) goes through the same hooks as you do: it gets the brief, its prompt lands in the day's session file, and its failed commands search past sessions. To keep the hooks out of such a run, set `BRAIN_HOOKS=off` in the job's own script, before the `claude` call:
 
 ```bash
-export BRAIN_HOOKS=off  # this run stays out of memory
+export BRAIN_HOOKS=off  # the memory hooks skip this run
 claude -p "$PROMPT"
 ```
 
-`brain brief --hook`, `brain capture` (as a hook, reading stdin) and `brain recall --hook` then exit at once: they print nothing, write nothing and open no database. Any other value, or none, keeps them as they are. Set it in the job, not in your shell profile, so your own sessions keep full memory. Commands you run yourself (`brain recall "…"`, `brain graph view`, `brain capture --transcript FILE`) ignore it.
+`brain brief --hook`, `brain capture` (as a hook, reading stdin) and `brain recall --hook` then exit at once: they print nothing, write nothing and open no database. Any other value, or none, keeps them as they are. Set it in the job, not in your shell profile, so your own sessions keep full memory. Commands you run yourself (`brain recall "…"`, `brain graph view`, `brain capture --transcript FILE`) ignore it. The switch covers the hooks only: the `brain` MCP tools stay available to the run, and the memory rule asks an agent to open and close a session with `brain_session`, which writes. For a run that must leave memory untouched, its prompt also says not to call the `brain` tools.
 
 ### Check it worked
 

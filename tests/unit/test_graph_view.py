@@ -349,6 +349,28 @@ def test_retired_star_grouped_and_hidden(tmp_path: Path) -> None:
     assert payload(path.read_text())["hide"] == ["Retired"]
 
 
+def test_brain_retire_hides_a_star_and_its_relation(tmp_path: Path) -> None:
+    cfg, _data = two_facts(tmp_path)
+    with Agent.from_config(cfg) as agent:
+        agent.brain_remember("", "relation", subject="Shop App", predicate="USES", object="Kafka")
+        found = agent.brain_recall("release notes fridays shop app kafka", fmt="detailed")
+    ids = {r["text"]: r["id"] for r in found["results"]}
+    fact = ids["Release notes go out on Fridays"]
+    rel = next(i for t, i in ids.items() if "Kafka" in t)
+    for rid in (fact, rel):
+        r = CliRunner().invoke(app, ["retire", rid[:12], "--path", str(cfg), "--reason", "wrong"])
+        assert r.exit_code == 0, r.output
+    with Agent.from_config(cfg) as agent:
+        _path, graph = write_memory_page(agent)
+    assert {n.id: n.group for n in graph.nodes}[fact] == "Retired"
+    assert pairs(graph, "entity") == set()  # the retired relation draws no link
+    r = CliRunner().invoke(app, ["retire", fact[:12], "--undo", "--path", str(cfg)])
+    assert r.exit_code == 0, r.output
+    with Agent.from_config(cfg) as agent:
+        _path, graph = write_memory_page(agent)
+    assert {n.id: n.group for n in graph.nodes}[fact] != "Retired"
+
+
 def test_rejected_relation_dropped(tmp_path: Path) -> None:
     vault = tmp_path / "vault"
     vault.mkdir()

@@ -89,7 +89,7 @@ def build_memory_graph(
 ) -> MemoryGraph:
     """The constellation of the records in ``db``, the same on every run. ``vectors`` is
     ``VectorIndex.matrix()``, or None when the brain has no vectors store. A star whose short
-    id is in ``retired`` (``VaultStore.retired()``) goes in the group the page hides."""
+    id is in ``retired`` goes in the group the page hides; a relation whose id is draws no link."""
     nodes: list[MemoryNode] = []
     texts: dict[str, str] = {}  # record star -> its whole text, marks removed
     days: defaultdict[str, list[str]] = defaultdict(list)
@@ -140,7 +140,11 @@ def build_memory_graph(
 
     rejected = {str(r[0]) for r in db.fetchall(_REJECTED)}
     rels = [
-        (clean(r["subject"]), clean(r["object"]), r["id"] in rejected)
+        (
+            clean(r["subject"]),
+            clean(r["object"]),
+            r["id"] in rejected or r["id"][:_SHORT] in retired,
+        )
         for r in db.fetchall("SELECT id, subject, object FROM relations ORDER BY rowid")
     ]
     entities = sorted({e for s, o, _ in rels for e in (s, o) if e})
@@ -260,7 +264,13 @@ def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
     except ImportError:
         vectors = ([], None)  # the builder checks numpy first and says it is missing
     vault = next((s for s in agent.stores if isinstance(s, VaultStore)), None)
-    retired = vault.retired() if vault is not None else set()
+    retired: set[str] = set()
+    if vault is not None:  # superseded, or taken out with `brain retire` until `retired: no`
+        retired = vault.retired() | {
+            rid[:_SHORT]
+            for rid, d in vault.meta().items()
+            if (v := d.get("retired", "").strip()) and not v.startswith("no")
+        }
     graph = build_memory_graph(agent.db, vectors=vectors, retired=retired)
     path = page_path(agent)
     path.write_text(render_memory_page(graph, f"{agent.name} memory"), encoding="utf-8")
