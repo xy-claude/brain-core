@@ -272,6 +272,13 @@ class BrainConfig(BaseModel):
         return cls.model_validate(data)
 
 
+def project_of(config_path: Path) -> Path:
+    """The project a brain.yaml serves: its folder, or the folder above it when that is a
+    brain/ folder (the visible layout). Claude Code runs there."""
+    d = config_path.parent
+    return d.parent if d.name == "brain" else d
+
+
 def find_config(path: Path = Path(), *, start: Path | None = None) -> Path | None:
     """The brain.yaml for ``path``: the file itself, or <dir>/brain/brain.yaml, else
     <dir>/brain.yaml. For the default path (.), the same two checks in each folder from ``start``

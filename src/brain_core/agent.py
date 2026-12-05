@@ -31,7 +31,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self, cast, get_args
 
-from brain_core.config import BrainConfig, RootConfig
+from brain_core.config import BrainConfig, RootConfig, project_of
 from brain_core.distill import brain_distill
 from brain_core.embed import EmbedUnavailable, WorkerEmbedder
 from brain_core.journal import Journal
@@ -139,10 +139,7 @@ class Agent:
     def project_dir(self) -> Path:
         """The project this memory serves: brain.yaml's folder, or the folder above it when that
         is a brain/ folder (the visible layout). Claude Code runs there."""
-        if self.config_path is None:
-            return Path.cwd()
-        d = self.config_path.parent
-        return d.parent if d.name == "brain" else d
+        return project_of(self.config_path) if self.config_path else Path.cwd()
 
     def resolve(self, p: Path | str) -> Path:
         """A path from brain.yaml: ``~`` expanded, relative ones anchored at the yaml's folder."""

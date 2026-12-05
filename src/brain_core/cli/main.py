@@ -1297,6 +1297,33 @@ def recall_cmd(
         typer.echo(out.get("note", "no hits"))
 
 
+@app.command("move")
+def move_cmd(
+    path: Annotated[Path, typer.Argument(help="Project folder that holds brain.yaml.")] = Path(),
+    apply: Annotated[
+        bool, typer.Option("--apply", help="Move. Without it, only print what would move.")
+    ] = False,
+) -> None:
+    """Put a project's brain.yaml and its .brain/ folder into one visible brain/ folder. Prints
+    the plan; --apply moves, proves every path in brain.yaml still reaches the same files, and
+    moves everything back when one does not. Refused while a session of the project is open."""
+    from brain_core.layout import MoveFailed, apply_move, describe, plan_move
+
+    plan = plan_move(path.parent if path.is_file() else path)
+    if plan.refusal:
+        typer.echo(f"refused: {plan.refusal}", err=True)
+        raise typer.Exit(code=1)
+    if not apply:
+        typer.echo("\n".join(describe(plan)))
+        return
+    try:
+        lines = apply_move(plan)
+    except MoveFailed as e:
+        typer.echo(f"ERROR: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo("\n".join(lines))
+
+
 @app.command("serve")
 def serve_cmd(
     path: Annotated[
