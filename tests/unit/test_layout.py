@@ -264,6 +264,19 @@ def test_move_puts_the_data_dir_page_in_brain(project: Path) -> None:
     assert (project / "memory-graph.html").read_text() == "<html>old page</html>\n"  # left as is
 
 
+def test_move_takes_the_page_from_a_data_dir_outside_the_project(tmp_path: Path) -> None:
+    p, data = tmp_path / "acme", tmp_path / "elsewhere" / "data"
+    p.mkdir()
+    data.mkdir(parents=True)
+    (p / "brain.yaml").write_text(f"name: Acme\nworkspace:\n  data_dir: {data}\n")
+    (data / "memory-graph.html").write_text("<html>page</html>\n")
+    dry = CliRunner().invoke(app, ["move", str(p)])
+    assert dry.exit_code == 0 and "memory-graph.html" in dry.output, dry.output
+    done = CliRunner().invoke(app, ["move", str(p), "--apply"])
+    assert done.exit_code == 0, done.output
+    assert (p / "brain" / "memory-graph.html").read_text() == "<html>page</html>\n"
+
+
 def test_cli_move_dry_run_and_apply(project: Path) -> None:
     runner = CliRunner()
     before = snapshot(project)

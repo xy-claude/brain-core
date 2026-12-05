@@ -113,7 +113,7 @@ def describe(plan: MovePlan) -> list[str]:
     changed = [d for d in diff if d[:1] in "+-" and d[:3] not in ("---", "+++")]
     return [
         f"brain move {p} (dry run: nothing changed)",
-        *(f"  move {s.relative_to(p)} -> {d.relative_to(p)}" for s, d in plan.moves),
+        *(f"  move {_shown(s, p)} -> {d.relative_to(p)}" for s, d in plan.moves),
         "  brain/brain.yaml, the lines that change:",
         *(f"    {d}" for d in changed),
         f"  brain/.gitignore: {' '.join(plan.ignored)}",
@@ -160,10 +160,16 @@ def apply_move(plan: MovePlan) -> list[str]:
     if (p / ".brain").is_dir():
         (p / ".brain").rmdir()
     return [
-        *(f"moved {s.relative_to(p)} -> {d.relative_to(p)}" for s, d in plan.moves),
+        *(f"moved {_shown(s, p)} -> {d.relative_to(p)}" for s, d in plan.moves),
         f"wrote brain/brain.yaml and brain/.gitignore ({' '.join(plan.ignored)})",
         f"proof: the {len(old)} paths in brain.yaml reach the same files",
     ]
+
+
+def _shown(path: Path, project: Path) -> str:
+    """A moved file as the plan prints it: from the project, or whole when it is outside (the
+    memory page in a data_dir elsewhere)."""
+    return str(path.relative_to(project)) if path.is_relative_to(project) else str(path)
 
 
 def _rebase(value: str) -> str:
