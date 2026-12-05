@@ -4,6 +4,7 @@ the folder above brain/ is still the project (transcripts, capture, the workspac
 from __future__ import annotations
 
 import plistlib
+import sys
 from pathlib import Path
 
 import pytest
@@ -119,6 +120,7 @@ def test_workspace_identity_is_the_project(home: Path) -> None:
         assert plistlib.loads(plist.read_bytes())["ProgramArguments"][2] == str(p)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX paths in crontab lines")
 def test_cron_sees_a_brain_folder_workspace(home: Path) -> None:
     p = _project(home)
     assert cron._crontab_dir_live(f"7 6 * * * brain daily {p} # brain-core:acme")
@@ -182,6 +184,6 @@ def test_adopt_force_refuses_a_brain_folder_project(home: Path) -> None:
 
     p = _project(home)
     (home / "vault").mkdir()
-    with pytest.raises(ValueError, match=r"brain/brain\.yaml"):
+    with pytest.raises(ValueError, match=r"brain[/\\]brain\.yaml"):
         adopt_agent(p, name="N", user="A", vault=home / "vault", bank=None, force=True)
     assert not (p / "brain.yaml").exists() and not (p / ".mcp.json").exists()

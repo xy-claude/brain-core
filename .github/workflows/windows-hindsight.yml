@@ -124,7 +124,7 @@ jobs:
           $ver = & $py --version
           $ver
           if (-not ($ver -match "^Python 3\.12\.")) { throw "brain is not on Python 3.12" }
-          if (-not (Test-Path "$HOME\My Agents\Atlas\brain.yaml")) { throw "no agent folder" }
+          if (-not (Test-Path "$HOME\My Agents\Atlas\brain\brain.yaml")) { throw "no agent folder" }
           schtasks /Query /TN brain-core.atlas.daily
           if ($LASTEXITCODE) { throw "daily task missing" }
           schtasks /Query /TN brain-core.atlas.weekly
@@ -137,7 +137,7 @@ jobs:
         shell: powershell
         run: |
           schtasks /Run /TN brain-core.atlas.daily
-          $log = "$HOME\My Agents\Atlas\data\logs\daily.log"
+          $log = "$HOME\My Agents\Atlas\brain\data\logs\daily.log"
           for ($i = 0; $i -lt 30 -and -not (Test-Path $log); $i++) { Start-Sleep -Seconds 2 }
           Start-Sleep -Seconds 5
           schtasks /Query /TN brain-core.atlas.daily /V /FO LIST | Select-String "Last Result|Task To Run"
