@@ -351,7 +351,7 @@ def run(
         try:
             if sent:
                 stack.enter_context(models.llm_lock())
-        except OSError as e:  # Windows stops waiting for a lock after 10 s
+        except OSError as e:  # held past models.LOCK_WAIT, or the lock file cannot be made
             error = f"another model run held the machine lock ({e}); the next run tries again"
             return _failed(agent, out, error, dry_run)
         for group in sent:

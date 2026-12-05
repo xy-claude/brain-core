@@ -411,9 +411,9 @@ def test_a_lock_that_cannot_be_taken_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Busy:
-        """Windows' lock gives up after 10 s of waiting and raises."""
+        """The lock file cannot be made."""
 
-        def __init__(self, path: Path) -> None:
+        def __init__(self, path: Path, wait: float | None = None) -> None:
             pass
 
         def __enter__(self) -> None:
@@ -430,6 +430,27 @@ def test_a_lock_that_cannot_be_taken_is_reported(
     assert out["error"].startswith("another model run held the machine lock")
     assert fake.prompts == [] and last_error(agent) == out["error"]
     assert events(agent, "dream") == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock")
+def test_a_held_lock_ends_the_wait(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import fcntl
+
+    monkeypatch.setenv("BRAIN_EMBED_HOME", str(tmp_path / "embed"))
+    monkeypatch.setattr(models, "LOCK_WAIT", 0.1)
+    agent = make(tmp_path)
+    related(agent)
+    lock = models.llm_lock().path
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX)  # a derive run of another workspace
+    try:
+        fake = Fake(PATTERN)
+        out = run(agent, run=fake, now=LATER)
+    finally:
+        os.close(fd)
+    assert out["error"].startswith("another model run held the machine lock (held for 0.1 s")
+    assert fake.prompts == [] and last_error(agent) == out["error"]
 
 
 def test_dry_run_stages_nothing_and_logs_nothing(tmp_path: Path) -> None:
