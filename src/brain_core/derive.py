@@ -5,12 +5,14 @@ copied from the session.
 Nothing is written to memory: derive writes only the inbox file and its own events. A
 proposal becomes a record when a person or the agent confirms it with ``brain_remember``.
 Only speech is read (user and assistant prose, already masked by the transcript parser); an
-item whose quote is not in what the model was shown is dropped, so text in a session that
-tries to steer the model cannot put words in anyone's mouth.
+item whose quote is not in what the model was shown, from the speaker it names, is dropped, so
+the model cannot invent what was said. Words a pasted page put in the conversation can still be
+quoted: that is why every proposal waits for a confirmation.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from collections import Counter
@@ -23,7 +25,7 @@ from typing import TYPE_CHECKING, Any, cast
 from brain_core import embed, models, recall, remember
 from brain_core.stores.base import Kind
 from brain_core.stores.transcripts import TranscriptStore, _rows, project_dir
-from brain_core.stores.vault import _SECRET, VaultStore, _Lock, read_text, redact
+from brain_core.stores.vault import VaultStore, _Lock, read_text, redact, refuses_write
 
 if TYPE_CHECKING:
     from brain_core.agent import Agent
@@ -190,7 +192,7 @@ def check(
         ):
             why["invalid"] += 1
             continue
-        if _SECRET.search(text) or _SECRET.search(quote):
+        if refuses_write(text) or refuses_write(quote):  # what a write would refuse
             why["secret"] += 1
             continue
         said = next(
@@ -311,7 +313,12 @@ def run(
         paths = sorted({p for f in folders if f.is_dir() for p in f.glob("*.jsonl")})
     ask = run
     # every workspace's daily job starts in the same minute: one model process at a time
-    with _Lock(embed.home() / "derive"):
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(_Lock(embed.home() / "derive"))
+        except OSError as e:  # Windows stops waiting for a lock after 10 s
+            error = f"another derive run held the machine lock ({e}); the next run tries again"
+            return _failed(agent, out, "", error, dry_run)
         for path in paths:
             try:
                 mtime = path.stat().st_mtime
@@ -326,8 +333,13 @@ def run(
                         ask = ask or runner_for(agent)
                         try:
                             reply = ask(SYSTEM, prompt(chunk))
-                        except models.RunnerError as e:
-                            return _failed(agent, out, path, str(e), dry_run)
+                        except Exception as e:  # without a key the SDK raises TypeError
+                            error = (
+                                str(e)
+                                if isinstance(e, models.RunnerError)
+                                else f"{type(e).__name__}: {e}"
+                            )
+                            return _failed(agent, out, str(path), error, dry_run)
                         out["calls"] += 1
                         kept, why = check(parse(reply), chunk, path.stem, vault)
                         for k, n in why.items():
@@ -339,16 +351,16 @@ def run(
                     if not dry_run:
                         agent.log_event("derive", {"transcript": str(path), "line": chunk.end_line})
             except OSError as e:  # one file the disk cannot give does not stop the run
-                _failed(agent, out, path, f"{path.name}: {e}", dry_run)
+                _failed(agent, out, str(path), f"{path.name}: {e}", dry_run)
     return out
 
 
 def _failed(
-    agent: Agent, out: dict[str, Any], path: Path, error: str, dry_run: bool
+    agent: Agent, out: dict[str, Any], transcript: str, error: str, dry_run: bool
 ) -> dict[str, Any]:
     out["error"] = error
     if not dry_run:
-        agent.log_event("derive_error", {"transcript": str(path), "error": error})
+        agent.log_event("derive_error", {"transcript": transcript, "error": error})
     return out
 
 

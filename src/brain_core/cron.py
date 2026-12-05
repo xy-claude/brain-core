@@ -226,7 +226,10 @@ def _derive(agent: Agent, vault: VaultStore) -> str:
     inbox and a failed run. A failed run is reported here; the brief is still written."""
     if agent.config.derive is None:
         return ""
-    error = derive.run(agent)["error"] or derive.last_error(agent)
+    try:
+        error = derive.run(agent)["error"] or derive.last_error(agent)
+    except Exception as e:  # whatever derive does, the brief is written
+        error = f"{type(e).__name__}: {e}"
     n = derive.waiting(agent, vault)
     if not n and not error:
         return ""

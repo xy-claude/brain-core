@@ -522,3 +522,49 @@ def test_the_run_holds_the_machine_lock_while_the_model_runs(
     fd = os.open(lock, os.O_RDWR)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # free again after the run
     os.close(fd)
+
+
+# ── fixes from the branch review ──────────────────────────────────────────────
+
+
+def test_a_password_after_its_label_is_dropped(tmp_path: Path) -> None:
+    chunk = _chunk(("user", "Remember: we ship on Fridays."))
+    item = _item(kind="fact", text="The staging password is Hunter2abc!")
+    kept, why = check([item], chunk, "abc", VaultStore(tmp_path))
+    assert kept == [] and why["secret"] == 1
+
+
+def test_any_runner_failure_keeps_the_cursor(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID)
+
+    def no_key(system: str, text: str) -> str:
+        raise TypeError("Could not resolve authentication method")
+
+    out = run(agent, run=no_key, now=NOW)
+    assert out["error"] == "TypeError: Could not resolve authentication method"
+    assert last_error(agent) == out["error"]
+    good = Fake([ITEM])
+    assert run(agent, run=good, now=NOW)["staged"] == 1 and len(good.prompts) == 1
+
+
+def test_a_lock_held_too_long_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Busy:
+        """Windows' lock gives up after 10 s of waiting and raises."""
+
+        def __init__(self, path: Path) -> None:
+            pass
+
+        def __enter__(self) -> None:
+            raise OSError(36, "Resource deadlock avoided")
+
+        def __exit__(self, *exc: object) -> None:
+            raise AssertionError("never entered")
+
+    monkeypatch.setattr("brain_core.derive._Lock", Busy)
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID)
+    fake = Fake()
+    out = run(agent, run=fake, now=NOW)
+    assert out["error"].startswith("another derive run held the machine lock")
+    assert fake.prompts == [] and last_error(agent) == out["error"]

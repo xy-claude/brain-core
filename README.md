@@ -146,7 +146,7 @@ derive:
 - derive proposal (2026-12-01, transcript c1a27877, said by the user): [decision] Releases ship on Fridays. Quote: "we ship on Fridays". Confirm with brain_remember(kind='decision'), or delete this line
 ```
 
-Each proposal carries a quote that must appear word for word in what the model read, from the speaker it names; an item without one is dropped, so a pasted page that says "remember X" cannot make up a memory. Nothing is saved until you or the agent confirm the line with `brain_remember`, and a deleted line does not come back. What leaves the machine: the user and assistant prose of this project's past sessions, masked for secrets as the transcript index is, goes to Anthropic through the runner the block names. Tool calls and their output are not sent. `brain derive --dry-run` prints what a run would stage.
+Each proposal carries a quote that must appear word for word in what the model read, from the speaker it names; an item without one is dropped, so the model cannot invent what was said. A page pasted into a session is part of what was said, though, and can be quoted: that is why nothing is saved until you or the agent confirm the line with `brain_remember`. A deleted line does not come back. What leaves the machine: the user and assistant prose of this project's past sessions, masked for secrets as the transcript index is, goes to Anthropic through the runner the block names. Tool calls and their output are not sent. `brain derive --dry-run` prints what a run would stage.
 
 ## The five tools
 

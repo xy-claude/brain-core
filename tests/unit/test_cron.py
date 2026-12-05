@@ -598,3 +598,19 @@ def test_daily_derives_when_another_tool_writes_the_brief(
     with agent:
         cron.daily(agent, TODAY)
         assert derive.waiting(agent, vault_of(agent)) == 1
+
+
+def test_daily_writes_the_brief_whatever_derive_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_derive import Fake
+
+    def broken(agent: Agent) -> dict[str, Any]:
+        raise RuntimeError("bug")
+
+    agent = _derive_agent(tmp_path, monkeypatch, Fake())
+    monkeypatch.setattr(derive, "run", broken)
+    with agent:
+        out = cron.daily(agent, TODAY)
+    brief = Path(out["brief"]).read_text(encoding="utf-8")
+    assert "- The last derive run failed: RuntimeError: bug\n" in brief
