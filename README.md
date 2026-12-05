@@ -545,7 +545,17 @@ Rules: idempotent by content hash, append-only, nothing deleted. Text that looks
 
 `brain graph view` draws the project's memories as a star field in one page, `brain/memory-graph.html` beside brain.yaml, and prints where it wrote it with the counts: memories, entities and links by type. A project still on the old layout (brain.yaml at its root) gets the page in its data folder, which git already ignores there; `brain move` puts it in `brain/`. `--open` opens it in the system browser. Every session end writes it again; `session: {graph_view: false}` in brain.yaml turns that off. A failure there never stops the close: the reply says `graph: failed: …` and the close marker is still written.
 
-Every fact, decision, correction, pattern and episode is a star, and so is every entity a relation names. The sidebar groups them into topics: a fact's or pattern's heading in `facts.md` or `patterns.md`, and Decisions, Corrections, Episodes and Entities. Four kinds of link join them, each in its own colour:
+Every fact, decision, correction, pattern and episode is a star, and so is every entity a relation names. The page is named for the folder that holds `brain/`: `atlas's Brain` for a project in `atlas/`. The sidebar lists the stars in sections, each split into topics:
+
+| Section | Stars | Topics |
+|---|---|---|
+| Experiences (episodic memory) | decisions, episodes | Decisions, Episodes |
+| Facts (semantic memory) | facts | a fact's heading in `facts.md` |
+| Lessons (procedural memory) | corrections, patterns | Corrections, and a pattern's heading in `patterns.md` |
+| Entities | the entities relations name | Entities |
+| Retired | what a person took out of recall | Retired, hidden when the page opens |
+
+A topic belongs to its section: a `system` heading in `patterns.md` is a Lessons topic apart from the `system` of the facts. Inside a section, headings that differ only by case or a trailing s or es are one topic (`System` and `system`, `business` and `Businesses`), under the spelling most of its stars carry. A section's header folds its list, and its Hide or Show takes all its stars off the canvas or back. Four kinds of link join them, each in its own colour:
 
 | Link | Colour | Joins |
 |---|---|---|

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import struct
 import sys
+from collections import Counter
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -97,6 +99,44 @@ def test_groups_and_labels(db: Database) -> None:
         "decisions_log.md",
         "2026-01-02",
     )
+
+
+def test_sections_by_kind(db: Database) -> None:
+    add(db, "d1", "decision", "Keep one database per tenant")
+    add(db, "e1", "episode", "Moved the shop to Postgres")
+    add(db, "f1", "fact", "The shop runs on Postgres", domain="system")
+    add(db, "c1", "correction", "Check the port before a move")
+    add(db, "p1", "pattern", "Measure before claiming", domain="system")
+    add(db, "f2", "fact", "The shop listened on port 5432", domain="storage")
+    relation(db, "[[Shop]]", "uses", "[[Postgres]]")
+    p = payload(render_memory_page(build_memory_graph(db, vectors=None, retired={"f2"}), "t"))
+    listed = [(sec, sorted(p["names"][str(i)] for i in ix)) for sec, ix in p["sections"]]
+    # the patterns' "system" is a Lessons topic of its own, apart from the facts' "system"
+    assert listed == [
+        ("Experiences", ["Decisions", "Episodes"]),
+        ("Facts", ["system"]),
+        ("Lessons", ["Corrections", "system"]),
+        ("Entities", ["Entities"]),
+        ("Retired", ["Retired"]),
+    ]
+    assert sorted(i for _sec, ix in p["sections"] for i in ix) == list(range(len(p["names"])))
+
+
+def test_case_twins_merge_within_a_section(db: Database) -> None:
+    domains = ["system", "System", "system", "business", "Businesses", "business"]
+    domains += ["cases", "case", "processing", "process"]
+    for i, domain in enumerate(domains):
+        add(db, f"f{i}", "fact", f"fact {i}", domain=domain)
+    add(db, "p1", "pattern", "Measure before claiming", domain="System")
+    stars = build_memory_graph(db, vectors=None).nodes
+    assert Counter(n.group for n in stars if n.kind == "fact") == {
+        "system": 3,  # the spelling most stars carry
+        "business": 3,
+        "cases": 2,  # a tie: the first written
+        "processing": 1,  # not a plural of "process"
+        "process": 1,
+    }
+    assert [n.group for n in stars if n.kind == "pattern"] == ["System"]  # another section
 
 
 def test_semantic_links(db: Database) -> None:
@@ -233,6 +273,7 @@ def test_page_payload_round_trip() -> None:
     assert len(p["nodes"]) == 3
     assert [p["names"][str(n[1])] for n in p["nodes"]] == ["storage", "Decisions", "Entities"]
     assert p["terms"]["groups"] == "Topics" and p["terms"]["nodes"] == "Memories"
+    assert p["sections"] == [["Experiences", [1]], ["Facts", [0]], ["Entities", [2]]]
     label, _group, file, day, kind = p["nodes"][0]
     assert (label, p["files"][file], day, p["types"][kind]) == (
         "Atlas uses SQLite",
@@ -329,7 +370,7 @@ def test_page_in_data_dir_without_config_path(tmp_path: Path) -> None:
         bare = Agent(agent.config, agent.db, data)  # an agent built without a brain.yaml path
         path, _graph = write_memory_page(bare)
     assert path == data / "memory-graph.html"
-    assert path.exists()
+    assert payload(path.read_text())["title"] == "T's Brain"  # no folder to name: its name
 
 
 def test_retired_star_grouped_and_hidden(tmp_path: Path) -> None:
@@ -403,6 +444,7 @@ def test_old_layout_page_in_data_dir(tmp_path: Path) -> None:
         path, _graph = write_memory_page(agent)
     assert path == data / "memory-graph.html" and path.exists()
     assert not (cfg.parent / "memory-graph.html").exists()
+    assert payload(path.read_text())["title"] == f"{tmp_path.name}'s Brain"
 
 
 def test_brain_folder_page_beside_yaml(tmp_path: Path) -> None:
@@ -411,6 +453,10 @@ def test_brain_folder_page_beside_yaml(tmp_path: Path) -> None:
     with Agent.from_config(cfg) as agent:
         path, _graph = write_memory_page(agent)
     assert path == cfg.parent / "memory-graph.html" and path.exists()
+    title = f"{tmp_path.name}'s Brain"  # the folder that holds brain/, not the agent's name
+    page = path.read_text()
+    assert payload(page)["title"] == title
+    assert f"<title>{html.escape(title)}</title>" in page
 
 
 def test_template_ignores_memory_graph() -> None:
