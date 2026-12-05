@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import sys
 from pathlib import Path
@@ -242,6 +243,12 @@ def cron_cmd(
 def _find(path: Path) -> Path | None:
     """The brain.yaml for ``path`` (see config.find_config)."""
     return find_config(path)
+
+
+def _hooks_off() -> bool:
+    """BRAIN_HOOKS=off, set for one unattended run (a scheduled job): the memory hooks then
+    exit at once, print nothing, write nothing and open no database."""
+    return os.environ.get("BRAIN_HOOKS") == "off"
 
 
 def _open(path: Path, quiet: bool = False) -> Agent:
@@ -763,6 +770,8 @@ def brief_cmd(
 
     from brain_core.capture import checkpoint
 
+    if hook and _hooks_off():
+        return
     payload = json.loads(sys.stdin.read() or "{}") if hook else {}
     resume = ""
     if payload.get("source") == "compact" and payload.get("transcript_path"):
@@ -830,6 +839,8 @@ def capture_cmd(
 
     sid = ""
     if transcript is None:
+        if _hooks_off():
+            return
         payload = json.loads(sys.stdin.read() or "{}")
         if payload.get("stop_hook_active") or not payload.get("transcript_path"):
             return
@@ -1259,6 +1270,8 @@ def recall_cmd(
     import sys
 
     if hook:
+        if _hooks_off():
+            return
         payload = json.loads(sys.stdin.read() or "{}")
         query = _error_line(str(payload.get("error", "")))
         scope, limit = "transcripts", 3  # the store, so no other store is asked

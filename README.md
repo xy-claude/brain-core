@@ -333,6 +333,17 @@ brain move ~/Agents/Atlas --apply    # moves
 
 It moves `brain.yaml`, `traits.yaml` and `memory-graph.html` (from the data folder, where the old layout keeps it) into `brain/`, and every file of `.brain/` with them (`.brain/data` becomes `brain/data`). It rewrites only the paths in brain.yaml, as text, so your comments stay: `./.brain/data` becomes `./data`, a project file such as `CLAUDE.md` becomes `../CLAUDE.md`, and `~` or absolute paths stay as they are. What git ignored before stays ignored, through `brain/.gitignore`. Then it proves that every path in the new brain.yaml reaches the same files as before; if one does not, it moves everything back and says which. Quit Claude Code in the project first: it refuses while anything holds `brain.db` open (a `brain.db-wal` beside it; when nothing runs, `brain doctor` once closes it cleanly), while a session is open, when `brain/` already holds files, and when brain.yaml uses YAML it cannot rewrite faithfully (an anchor or a block scalar on a path). `brain init --force` refuses an agent whose memory is not in `brain/vault` and `brain/data`. Hooks, `brain serve`, a path that still names the old `brain.yaml`, and the cron jobs find `brain/brain.yaml` by themselves; a path you wrote elsewhere to the old place (another agent's `session.peers`, a script) is yours to change.
 
+### Unattended runs
+
+A scheduled job that runs `claude -p` in a project (a nightly report, a batch job) goes through the same hooks as you do: it gets the brief, its prompt lands in the day's session file, and its failed commands search past sessions. To keep such a run out of memory, set `BRAIN_HOOKS=off` in the job's own script, before the `claude` call:
+
+```bash
+export BRAIN_HOOKS=off  # this run stays out of memory
+claude -p "$PROMPT"
+```
+
+`brain brief --hook`, `brain capture` (as a hook, reading stdin) and `brain recall --hook` then exit at once: they print nothing, write nothing and open no database. Any other value, or none, keeps them as they are. Set it in the job, not in your shell profile, so your own sessions keep full memory. Commands you run yourself (`brain recall "…"`, `brain graph view`, `brain capture --transcript FILE`) ignore it.
+
 ### Check it worked
 
 ```bash
