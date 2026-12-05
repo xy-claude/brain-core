@@ -121,6 +121,11 @@ def test_install_sh_picks_a_provider_that_starts_and_keeps_a_lite_agent_lite(
     (agent / "brain.yaml").write_text("stores:\n  # hindsight:  # lite\n")
     r, said = run()
     assert "stays lite" in r.stdout and "hindsight install" not in said and "cron install" in said
+    (agent / "brain").mkdir()
+    (agent / "brain.yaml").rename(agent / "brain" / "brain.yaml")  # the brain/ folder layout
+    r, said = run()
+    assert "already initialised" in r.stdout and "brain init" not in said, said
+    assert "stays lite" in r.stdout and "hindsight install" not in said
 
 
 def test_windows_dry_run_writes_only_the_launcher(

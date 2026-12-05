@@ -81,10 +81,11 @@ else
 fi
 
 step "5/8 Agent $AGENT at $DIR"
-if [ -f "$DIR/brain.yaml" ]; then
+CFG="$DIR/brain/brain.yaml"; [ -f "$CFG" ] || CFG="$DIR/brain.yaml"  # the brain/ folder, or the old root
+if [ -f "$CFG" ]; then
   echo "already initialised, leaving it"
   # an agent made lite stays lite: Hindsight would be 2 GB that its brain.yaml never uses
-  if [ "$LITE" = 0 ] && ! grep -q '^  hindsight:' "$DIR/brain.yaml"; then LITE=1; echo "this agent was made lite and stays lite"; fi
+  if [ "$LITE" = 0 ] && ! grep -q '^  hindsight:' "$CFG"; then LITE=1; echo "this agent was made lite and stays lite"; fi
 else
   ARGS=(init "$AGENT" --path "$DIR" --user "$USER_NAME"); [ -n "$PROFILE" ] && ARGS+=(--profile "$PROFILE"); [ "$LITE" = 1 ] && ARGS+=(--lite)
   brain "${ARGS[@]}"

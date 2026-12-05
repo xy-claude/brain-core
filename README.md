@@ -61,7 +61,7 @@ brain-core is the opposite: local, five tools, markdown files you own, and an ev
 
 ## How it works
 
-1. **`brain init` scaffolds an agent folder.** It writes a `CLAUDE.md` with the agent's name and yours, five rule files (identity, doctrine, authority, memory, system), three skills, four hooks (a safety block, the brief at session start, capture of what you said, recall of past fixes when a command fails), an `.mcp.json` and an empty vault. Claude Code reads that folder as a project, so the agent knows how to use its memory from the first message.
+1. **`brain init` scaffolds an agent folder.** It writes a `CLAUDE.md` with the agent's name and yours, five rule files (identity, doctrine, authority, memory, system), three skills, four hooks (a safety block, the brief at session start, capture of what you said, recall of past fixes when a command fails), an `.mcp.json`, and a visible `brain/` folder that holds `brain.yaml`, an empty vault and the data. Claude Code reads that folder as a project, so the agent knows how to use its memory from the first message.
 2. **`brain serve` runs as an MCP server inside Claude Code.** It exposes exactly five tools. The agent calls them the way it calls any other tool; you never run them by hand.
 3. **Every session has a shape.** The agent opens with `brain_session('start')`, which returns one block: today's brief, the executive state, the mental models, a recall for each of the top two missions, the inbox count, and a flag if the previous session crashed. In Claude Code a hook has already put the brief in context (at most 3,000 tokens of it), so the block does not repeat it. It closes with `brain_session('end')`, which files the day's archive and rewrites state for tomorrow.
 4. **Memory is written, not inferred.** When you say something worth keeping, the agent calls `brain_remember(text, kind)`. The text goes to the vault first, then SQLite, then Hindsight, and a relation also goes to the relations table; the reply says what each layer did. The agent can pass `keys`, the other words you might ask for that memory by, and they are saved in the vault and indexed beside the text. A duplicate is skipped. A fact whose value changed gets a `⚠ Fact changed` banner, the old line stays, and recall ranks the old value below the new one.
@@ -149,7 +149,7 @@ Both. One Python package, three ways in:
 | Piece | What it is | Who uses it |
 |---|---|---|
 | `brain serve` | an MCP server that Claude Code starts from the agent's `.mcp.json` and that exposes five tools | the agent, every session, without you touching it |
-| `brain` command | a CLI: `brain init`, `brain adopt`, `brain doctor` (`--usage` for latency, reply size and misses against repairs), `brain version`, `brain index`, `brain models`, `brain graph`, `brain hindsight install`, `brain cron install`, `brain desktop`, `brain daily`, `brain weekly`, `brain retire` (a record out of plain recall, reversibly), `brain purge` (a fact's text gone for good, backed up first); and `brain brief`, `brain capture`, `brain recall`, which the hooks call (`brain lessons` is an optional fourth) | you, once at setup, then cron and the hooks |
+| `brain` command | a CLI: `brain init`, `brain adopt`, `brain move`, `brain doctor` (`--usage` for latency, reply size and misses against repairs), `brain version`, `brain index`, `brain models`, `brain graph`, `brain hindsight install`, `brain cron install`, `brain desktop`, `brain daily`, `brain weekly`, `brain retire` (a record out of plain recall, reversibly), `brain purge` (a fact's text gone for good, backed up first); and `brain brief`, `brain capture`, `brain recall`, which the hooks call (`brain lessons` is an optional fourth) | you, once at setup, then cron and the hooks |
 | `brain_core.Agent` | the Python library both of the above sit on | the eval runner, the demo script, your own scripts |
 
 ## Install details
@@ -322,6 +322,17 @@ Run that command, or paste the install line again; both keep your agent folder a
 
 An update replaces the program, not the files in your agent folder. When a release changes a rule, a hook or a setting in the template, the changelog says what to copy.
 
+### Moving to the brain folder
+
+`brain init` puts the memory in one visible folder, `brain/`: brain.yaml, the vault, the data and `memory-graph.html`, so opening that folder shows the memory and its page. A project made before keeps `brain.yaml` at its root and its data where brain.yaml says (often a hidden `.brain/`); it works as it is, and `brain doctor` says `old layout: run "brain move" …` once per run.
+
+```bash
+brain move ~/Agents/Atlas            # prints what would move and the brain.yaml lines that change; changes nothing
+brain move ~/Agents/Atlas --apply    # moves
+```
+
+It moves `brain.yaml`, `traits.yaml` and `memory-graph.html` into `brain/`, and every file of `.brain/` with them (`.brain/data` becomes `brain/data`). It rewrites only the paths in brain.yaml, as text, so your comments stay: `./.brain/data` becomes `./data`, a project file such as `CLAUDE.md` becomes `../CLAUDE.md`, and `~` or absolute paths stay as they are. What git ignored before stays ignored, through `brain/.gitignore`. Then it proves that every path in the new brain.yaml reaches the same files as before; if one does not, it moves everything back and says which. It refuses while a session of the project is open, and when `brain/` already holds files. Hooks, `brain serve .` and the cron jobs find `brain/brain.yaml` by themselves; a path you wrote elsewhere to the old place (another agent's `session.peers`, a script) is yours to change.
+
 ### Check it worked
 
 ```bash
@@ -391,18 +402,23 @@ Say "thanks, we're done" and it runs `brain_session('end')`. Tomorrow at 06:07 `
 │   └── settings.json         wires the hooks: brief at start, capture at stop and before
 │                             compaction, recall of past sessions when a command fails
 ├── .mcp.json                 brain serve . + Hindsight
-├── brain.yaml                stores, session files, cron schedule
-├── memory-graph.html         the memory constellation: brain graph view, refreshed at session end
-├── vault/                    facts.md patterns.md decisions_log.md corrections.md relations.md
-│   ├── entities/             one note per entity: a stable id, its type, its aliases
-│   ├── record_meta.md        search keys, source, replaced values and valid dates, by record id
-│   ├── claim_reviews.md      a person's verdicts on claims: reject, retract, restore, ack
-│   ├── sessions/             one file per day (HSAM)
-│   ├── knowledge/ raw/       the LLM-wiki: immutable sources, compiled pages
-│   └── executive_state.md    objective, missions, pending decisions
-├── data/brain.db             SQLite: the FTS5 index of every record, transcript index, event log, relations mirror, claims
-└── data/journal.db           SQLite: when the vault held each version of each record and claim row; backed up daily, never rebuilt
+└── brain/                    the memory, in one folder you can open
+    ├── brain.yaml            stores, session files, cron schedule
+    ├── memory-graph.html     the memory constellation: brain graph view, refreshed at session end
+    ├── .gitignore            keeps data/ and memory-graph.html out of git
+    ├── traits.yaml           the twelve traits brain_status() scores
+    ├── vault/                facts.md patterns.md decisions_log.md corrections.md relations.md
+    │   ├── entities/         one note per entity: a stable id, its type, its aliases
+    │   ├── record_meta.md    search keys, source, replaced values and valid dates, by record id
+    │   ├── claim_reviews.md  a person's verdicts on claims: reject, retract, restore, ack
+    │   ├── sessions/         one file per day (HSAM)
+    │   ├── knowledge/ raw/   the LLM-wiki: immutable sources, compiled pages
+    │   └── executive_state.md  objective, missions, pending decisions
+    ├── data/brain.db         SQLite: the FTS5 index of every record, transcript index, event log, relations mirror, claims
+    └── data/journal.db       SQLite: when the vault held each version of each record and claim row; backed up daily, never rebuilt
 ```
+
+Paths in `brain/brain.yaml` are relative to it: `./vault`, `./data`, and `../CLAUDE.md` for a project file.
 
 Everything is markdown or SQLite. Open the vault in Obsidian, grep it, commit it, delete a line. The agent will not mind.
 
@@ -516,7 +532,7 @@ Rules: idempotent by content hash, append-only, nothing deleted. Text that looks
 
 ## Memory constellation
 
-`brain graph view` draws the project's memories as a star field in one page, `memory-graph.html` beside brain.yaml, and prints where it wrote it with the counts: memories, entities and links by type. `--open` opens it in the system browser. Every session end writes it again; `session: {graph_view: false}` in brain.yaml turns that off. A failure there never stops the close: the reply says `graph: failed: …` and the close marker is still written.
+`brain graph view` draws the project's memories as a star field in one page, `brain/memory-graph.html` beside brain.yaml, and prints where it wrote it with the counts: memories, entities and links by type. `--open` opens it in the system browser. Every session end writes it again; `session: {graph_view: false}` in brain.yaml turns that off. A failure there never stops the close: the reply says `graph: failed: …` and the close marker is still written.
 
 Every fact, decision, correction, pattern and episode is a star, and so is every entity a relation names. The sidebar groups them into topics: a fact's or pattern's heading in `facts.md` or `patterns.md`, and Decisions, Corrections, Episodes and Entities. Four kinds of link join them, each in its own colour:
 
@@ -529,7 +545,7 @@ Every fact, decision, correction, pattern and episode is a star, and so is every
 
 Meaning links need the stored vectors: install `brain-core-mcp[vectors]`, set `stores.vectors` in brain.yaml and run `brain index`. Without them the page is still drawn with the other three kinds, and the command says why the meaning links are missing.
 
-The page holds your memory text in plain form. It is written only beside brain.yaml, the agent folder's `.gitignore` keeps it out of git, and brain-core sends it nowhere. It needs no server: open the file. The viewer is [graphify-constellation](https://github.com/xy-claude/graphify-constellation) (MIT), built on Hindsight's constellation view; its licences are in `src/brain_core/viewer/THIRD_PARTY_NOTICES`.
+The page holds your memory text in plain form. It is written only beside brain.yaml, `brain/.gitignore` keeps it out of git, and brain-core sends it nowhere. It needs no server: open the file. The viewer is [graphify-constellation](https://github.com/xy-claude/graphify-constellation) (MIT), built on Hindsight's constellation view; its licences are in `src/brain_core/viewer/THIRD_PARTY_NOTICES`.
 
 ## Requirements
 

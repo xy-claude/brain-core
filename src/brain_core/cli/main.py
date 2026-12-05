@@ -1076,6 +1076,10 @@ def doctor_cmd(
             f"  claims     {c.get('claims', 0)} ({life or 'none'}), {c.get('open_conflicts', 0)} "
             f"open conflict(s), {c.get('waiting_names', 0)} waiting for an entity note"
         )
+    if agent.config_path and agent.config_path.parent.name != "brain":
+        typer.echo(
+            '  info       old layout: run "brain move" to put brain.yaml and its data in brain/'
+        )
     for line in st.get("attention", []):
         typer.echo(f"  attention  {line}")
     typer.echo(f"Brain: {'OK' if st['ok'] else 'ATTENTION'}")

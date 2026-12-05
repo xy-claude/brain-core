@@ -142,10 +142,12 @@ Fail-OnError
 uv tool update-shell  # puts %USERPROFILE%\.local\bin on the user PATH for new terminals
 
 Step "4/7 Agent $Agent at $Dir"
-if (Test-Path (Join-Path $Dir "brain.yaml")) {
+$Cfg = Join-Path $Dir "brain\brain.yaml"  # the brain/ folder, or the old root
+if (-not (Test-Path $Cfg)) { $Cfg = Join-Path $Dir "brain.yaml" }
+if (Test-Path $Cfg) {
   "already initialised, leaving it"
   # an agent made lite stays lite: Hindsight would be 2 GB that its brain.yaml never uses
-  if (-not $Lite -and -not (Select-String -Path (Join-Path $Dir "brain.yaml") -Pattern '^  hindsight:' -Quiet)) { $Lite = $true; "this agent was made lite and stays lite" }
+  if (-not $Lite -and -not (Select-String -Path $Cfg -Pattern '^  hindsight:' -Quiet)) { $Lite = $true; "this agent was made lite and stays lite" }
 } else {
   $initArgs = @("init", $Agent, "--path", $Dir, "--user", $User)
   if ($Lite) { $initArgs += "--lite" }

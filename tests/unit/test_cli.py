@@ -132,6 +132,21 @@ def test_doctor_on_fresh_agent(tmp_path: Path) -> None:
     assert "store vault" in result.stdout and "Brain:" in result.stdout
 
 
+def test_doctor_hints_the_old_layout(tmp_path: Path) -> None:
+    hint = 'old layout: run "brain move" to put brain.yaml and its data in brain/'
+    old = tmp_path / "old"
+    (old / "vault").mkdir(parents=True)
+    (old / "brain.yaml").write_text("name: old\nstores:\n  vault: ./vault\n")
+    r = runner.invoke(app, ["doctor", str(old)])
+    assert r.exit_code == 0, r.output
+    assert r.output.count(hint) == 1
+    new = tmp_path / "new"
+    assert runner.invoke(app, ["init", "new", "--path", str(new), "--lite"]).exit_code == 0
+    r = runner.invoke(app, ["doctor", str(new)])
+    assert r.exit_code == 0, r.output
+    assert "Agent: new" in r.output and hint not in r.output
+
+
 def test_doctor_missing_config(tmp_path: Path) -> None:
     result = runner.invoke(app, ["doctor", str(tmp_path)])
     assert result.exit_code == 1
