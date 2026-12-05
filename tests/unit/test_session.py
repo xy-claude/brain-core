@@ -252,7 +252,7 @@ def test_session_end_writes_graph(tmp_path: Path) -> None:
         agent.brain_remember("Project Atlas uses SQLite", "fact")
         out = agent.brain_session("end")
         assert agent.config_path is not None
-        page = agent.config_path.parent / "memory-graph.html"
+        page = agent.data_dir / "memory-graph.html"  # the old layout, brain.yaml at the root
     assert out["graph"] == f"written: {page}"
     assert page.exists()
 
@@ -263,7 +263,7 @@ def test_session_end_graph_off(tmp_path: Path) -> None:
         agent.brain_session("start", "s1")
         out = agent.brain_session("end")
         assert agent.config_path is not None
-        page = agent.config_path.parent / "memory-graph.html"
+        page = agent.data_dir / "memory-graph.html"  # the old layout, brain.yaml at the root
     assert out["graph"] == "off"
     assert not page.exists()
 

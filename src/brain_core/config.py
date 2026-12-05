@@ -119,7 +119,7 @@ class SessionConfig(BaseModel):
     mental_models: list[str] = Field(default_factory=lambda: ["active-priorities"])
     queue: str | None = None  # Hindsight amnesia queue (jsonl), drained at end
     marker: str | None = None  # clean-close marker; default data_dir/last_close.txt
-    graph_view: bool = True  # write memory-graph.html beside brain.yaml at end
+    graph_view: bool = True  # write memory-graph.html (graph_view.page_path) at end
 
 
 class ModelItem(BaseModel):

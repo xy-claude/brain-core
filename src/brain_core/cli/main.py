@@ -328,7 +328,8 @@ def graph_cmd(
     """Entity graph. `import` loads a dump, or the legacy Kuzu graph from brain.yaml, into
     brain.db. `migrate` copies brain.db's relations into the vault's relations.md, behind a
     checked backup in data/backups; run again, it adds nothing. `view` writes the project's
-    memories as a constellation page, memory-graph.html beside brain.yaml."""
+    memories as a constellation page, memory-graph.html beside brain.yaml in a brain/ folder
+    (in data_dir on the old layout)."""
     import subprocess
 
     from brain_core.stores.graph import GraphStore
@@ -1082,7 +1083,8 @@ def doctor_cmd(
         )
     if agent.config_path and agent.project_dir == agent.config_path.parent:
         typer.echo(
-            '  info       old layout: run "brain move" to put brain.yaml and its data in brain/'
+            '  info       old layout: run "brain move" to put brain.yaml, its data and '
+            "memory-graph.html in brain/"
         )
     for line in st.get("attention", []):
         typer.echo(f"  attention  {line}")

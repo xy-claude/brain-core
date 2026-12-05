@@ -304,7 +304,7 @@ def test_cli_graph_view(tmp_path: Path) -> None:
     cfg, data = two_facts(tmp_path)
     r = CliRunner().invoke(app, ["graph", "view", str(cfg)])
     assert r.exit_code == 0, r.output
-    page = cfg.parent / "memory-graph.html"
+    page = data / "memory-graph.html"  # the old layout, brain.yaml at the root
     assert page.exists()
     assert not (data / "graph.html").exists()
     assert r.output.splitlines() == [
@@ -314,12 +314,12 @@ def test_cli_graph_view(tmp_path: Path) -> None:
 
 
 def test_cli_graph_view_without_numpy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cfg, _data = two_facts(tmp_path)
+    cfg, data = two_facts(tmp_path)
     cfg.write_text(cfg.read_text() + "  vectors: {model: m}\n")  # a vectors store, no numpy
     monkeypatch.setitem(sys.modules, "numpy", None)
     r = CliRunner().invoke(app, ["graph", "view", str(cfg)])
     assert r.exit_code == 0, r.output
-    assert (cfg.parent / "memory-graph.html").exists()
+    assert (data / "memory-graph.html").exists()
     assert "semantic: skipped, numpy not installed (brain-core-mcp[vectors])" in r.output
 
 
@@ -373,6 +373,22 @@ def test_rejected_relation_dropped(tmp_path: Path) -> None:
         ("ent:Redis", "ent:Shop App"),
         (min(fact, "ent:Kafka"), max(fact, "ent:Kafka")),
     }
+
+
+def test_old_layout_page_in_data_dir(tmp_path: Path) -> None:
+    cfg, data = two_facts(tmp_path)  # brain.yaml at the project root: nothing ignores a page there
+    with Agent.from_config(cfg) as agent:
+        path, _graph = write_memory_page(agent)
+    assert path == data / "memory-graph.html" and path.exists()
+    assert not (cfg.parent / "memory-graph.html").exists()
+
+
+def test_brain_folder_page_beside_yaml(tmp_path: Path) -> None:
+    (tmp_path / "brain").mkdir()
+    cfg, _data = two_facts(tmp_path / "brain")
+    with Agent.from_config(cfg) as agent:
+        path, _graph = write_memory_page(agent)
+    assert path == cfg.parent / "memory-graph.html" and path.exists()
 
 
 def test_template_ignores_memory_graph() -> None:

@@ -160,7 +160,9 @@ def test_doctor_on_fresh_agent(tmp_path: Path) -> None:
 
 
 def test_doctor_hints_the_old_layout(tmp_path: Path) -> None:
-    hint = 'old layout: run "brain move" to put brain.yaml and its data in brain/'
+    hint = (
+        'old layout: run "brain move" to put brain.yaml, its data and memory-graph.html in brain/'
+    )
     old = tmp_path / "old"
     (old / "vault").mkdir(parents=True)
     (old / "brain.yaml").write_text("name: old\nstores:\n  vault: ./vault\n")

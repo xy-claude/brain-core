@@ -244,6 +244,26 @@ def test_rolls_back_on_failed_proof(project: Path, monkeypatch: pytest.MonkeyPat
     assert snapshot(project) == before
 
 
+def test_cli_move_refusal_exits_1(project: Path) -> None:
+    cfg = project / "brain.yaml"
+    old = "  data_dir: ./.brain/data   # brain.db, journal.db, logs\n"
+    cfg.write_text(cfg.read_text().replace(old, "  data_dir: |-\n    ./.brain/data\n"))
+    before = snapshot(project)
+    for args in (["move", str(project)], ["move", str(project), "--apply"]):
+        r = CliRunner().invoke(app, args)
+        assert r.exit_code == 1 and "refused" in r.output, r.output
+    assert snapshot(project) == before
+
+
+def test_move_puts_the_data_dir_page_in_brain(project: Path) -> None:
+    page = project / ".brain" / "data" / "memory-graph.html"  # where the old layout writes it
+    page.write_text("<html>page</html>\n")  # beside the fixture's page from an older build
+    apply_move(plan_move(project))
+    assert (project / "brain" / "memory-graph.html").read_text() == "<html>page</html>\n"
+    assert not (project / "brain" / "data" / "memory-graph.html").exists()
+    assert (project / "memory-graph.html").read_text() == "<html>old page</html>\n"  # left as is
+
+
 def test_cli_move_dry_run_and_apply(project: Path) -> None:
     runner = CliRunner()
     before = snapshot(project)

@@ -253,9 +253,7 @@ def render_memory_page(graph: MemoryGraph, title: str) -> str:
 
 
 def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
-    """Write ``memory-graph.html`` beside brain.yaml (data_dir with no config path).
-
-    The page holds memory text: the folder's .gitignore keeps it out of git."""
+    """Write ``memory-graph.html`` where ``page_path`` says. The page holds memory text."""
     index = agent.vectors
     try:
         vectors = index.matrix() if index is not None else None
@@ -270,8 +268,13 @@ def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
 
 
 def page_path(agent: Agent) -> Path:
-    """Where ``write_memory_page`` writes the page."""
-    return (agent.config_path.parent if agent.config_path else agent.data_dir) / "memory-graph.html"
+    """Where ``write_memory_page`` writes the page: beside brain.yaml in a project's brain/
+    folder, whose .gitignore lists it; else in data_dir, which a project still on the old layout
+    already keeps out of git (nothing ignores a page at its root)."""
+    cfg = agent.config_path
+    if cfg is not None and agent.project_dir != cfg.parent:
+        return cfg.parent / "memory-graph.html"
+    return agent.data_dir / "memory-graph.html"
 
 
 def summary_line(path: Path, graph: MemoryGraph) -> str:

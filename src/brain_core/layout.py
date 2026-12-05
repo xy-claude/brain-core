@@ -73,7 +73,8 @@ def plan_move(project: Path) -> MovePlan:
         cfg = BrainConfig.from_yaml(old)
         yaml_text = _rewrite(text)
         faithful = _faithful(text, yaml_text)
-        wal = _resolve_dir(project, cfg.workspace.data_dir) / "brain.db-wal"
+        data = _resolve_dir(project, cfg.workspace.data_dir)
+        wal = data / "brain.db-wal"
         sid = None if wal.exists() else _open_session(old, cfg)
     except (OSError, ValueError, yaml.YAMLError, sqlite3.Error) as e:
         return refuse(f"{old} cannot be read: {type(e).__name__}: {e}")
@@ -92,8 +93,11 @@ def plan_move(project: Path) -> MovePlan:
     hidden = project / ".brain"
     children = sorted(hidden.iterdir()) if hidden.is_dir() else []
     moves = [(old, brain / "brain.yaml")]
-    # read beside brain.yaml: traits.yaml (its trait definitions) and the memory page
-    moves += [(project / n, brain / n) for n in ("traits.yaml", "memory-graph.html")]
+    # read beside brain.yaml: traits.yaml (its trait definitions) and the memory page, which the
+    # old layout writes in data_dir; one beside brain.yaml (an older build) moves when it has none
+    page = data / "memory-graph.html"
+    moves += [(project / "traits.yaml", brain / "traits.yaml")]
+    moves += [(page if page.is_file() else project / page.name, brain / page.name)]
     moves = [(s, d) for s, d in moves if s.is_file()] + [(c, brain / c.name) for c in children]
     targets = [d for _, d in moves] + [brain / ".gitignore"]
     if clash := next((d for d in targets if targets.count(d) > 1), None):
