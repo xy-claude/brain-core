@@ -107,3 +107,13 @@ def test_derive_block_takes_its_defaults() -> None:
 def test_derive_block_refuses_unknown_keys() -> None:
     with pytest.raises(ValidationError):
         BrainConfig.model_validate({"name": "a", "derive": {"enabled": True}})
+
+
+def test_derive_calls_must_be_positive() -> None:
+    with pytest.raises(ValidationError):
+        BrainConfig.model_validate({"name": "a", "derive": {"calls": 0}})
+
+
+def test_derive_backfill_cannot_be_negative() -> None:
+    with pytest.raises(ValidationError):
+        BrainConfig.model_validate({"name": "a", "derive": {"backfill_days": -1}})

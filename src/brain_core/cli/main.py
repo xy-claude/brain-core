@@ -934,6 +934,8 @@ def derive_cmd(
         Path | None,
         typer.Option(
             "--transcript",
+            exists=True,
+            dir_okay=False,
             help="Read only this transcript .jsonl, even one written to in the last 30 "
             "minutes; default: every transcript of this project.",
         ),

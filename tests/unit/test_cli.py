@@ -618,12 +618,34 @@ def test_cli_derive_dry_run_prints_lines(tmp_path: Path, monkeypatch: pytest.Mon
     assert (inbox.read_bytes() if inbox.exists() else None) == held
 
 
-def test_cli_derive_stages_and_a_failure_exits_non_zero(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_derive_stages_a_proposal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_derive import ITEM, Fake
+
+    inbox = _derive_cli(tmp_path, monkeypatch, Fake([ITEM]))
+    r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas")])
+    assert r.exit_code == 0, r.output
+    assert "derived: 1 call(s), 1 staged" in r.output
+    lines = inbox.read_text(encoding="utf-8").splitlines()
+    assert sum(ln.startswith("- derive proposal (") for ln in lines) == 1
+
+
+def test_cli_derive_failure_exits_non_zero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.unit.test_derive import Fake
 
     _derive_cli(tmp_path, monkeypatch, Fake(error="no claude"))
     r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas")])
     assert r.exit_code == 1
     assert "derive failed: no claude" in r.output
+
+
+def test_cli_derive_refuses_a_missing_transcript(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_derive import Fake
+
+    _derive_cli(tmp_path, monkeypatch, Fake())
+    for bad in (tmp_path / "missing.jsonl", tmp_path):  # mistyped, or a folder
+        args = ["derive", "--path", str(tmp_path / "atlas"), "--transcript", str(bad)]
+        assert runner.invoke(app, args).exit_code == 2
+    with Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml") as agent:
+        assert agent.recent_events(event_type="derive_error") == []

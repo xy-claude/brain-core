@@ -189,8 +189,8 @@ class DeriveConfig(BaseModel):
 
     runner: Literal["api", "claude"] = "api"  # as for `models`
     model: str = "claude-haiku-5-5"
-    calls: int = 6  # LLM calls per run
-    backfill_days: int = 2  # the first run reads no further back than this
+    calls: int = Field(6, ge=1, le=50)  # LLM calls per run
+    backfill_days: int = Field(2, ge=0, le=30)  # the first run reads no further back than this
 
 
 class StatusConfig(BaseModel):
