@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+### Added
+- **The memory constellation.** `brain graph view [PATH] [--open]` writes `data/graph.html`, one self-contained page that draws the project's memories as a star field: every fact, decision, correction, pattern and episode in the index, and every entity a relation names. Links are typed and coloured: semantic (each memory to its three nearest stored vectors at a cosine of 0.62 or more, from the configured model only), temporal (the same day), entity (relations, and entity names of four characters or more found in a memory's text) and causal (supersedes). Without a vectors store or without numpy the page is still written, and the command says why the semantic links are missing. Session end writes the page again unless `session.graph_view: false`; a failure there is reported as `graph: failed: …` and never stops the close. The page holds memory text and stays in `data/`. The viewer is graphify-constellation (MIT), shipped inside the package with its third-party notices.
+
 ## [0.19.0] - 2026-11-30
 
 Measurement, memory a person can govern, and outcomes. Recall ranks as in 0.18.3 for anything not retired or rejected: on a frozen copy of a real vault (443 labelled questions with and without vectors, 59 multi-hop and as-of ones) every question has the same gold rank and miss flag.

@@ -400,6 +400,7 @@ Say "thanks, we're done" and it runs `brain_session('end')`. Tomorrow at 06:07 `
 │   ├── knowledge/ raw/       the LLM-wiki: immutable sources, compiled pages
 │   └── executive_state.md    objective, missions, pending decisions
 ├── data/brain.db             SQLite: the FTS5 index of every record, transcript index, event log, relations mirror, claims
+├── data/graph.html           the memory constellation: brain graph view, refreshed at session end
 └── data/journal.db           SQLite: when the vault held each version of each record and claim row; backed up daily, never rebuilt
 ```
 
@@ -512,6 +513,23 @@ A trait never gets one number. It gets signals, each with a sample size and a ve
 **Claims.** brain-core reads every relation as a claim: who, what, the role and the object. The claim keeps each line that supports it as evidence, with the day the text gives and the day brain-core first held that line. `brain claims list --as-of 2026-06-01` says which claims were true on that day: true, false or unknown, and never true by default. `brain claims list --known-at 2026-11-24` gives the evidence brain-core held then, read with today's entity notes (a later merge applies to it). Two claims that cannot both hold (`USES: graph-database` Neo4j and Kuzu, on the same days) are a conflict, raised by `brain doctor` until a person acknowledges it in `claim_reviews.md`. `brain index --check` rebuilds the claims from the files and compares. Details in [`docs/VAULT_SCHEMA.md`](docs/VAULT_SCHEMA.md).
 
 Rules: idempotent by content hash, append-only, nothing deleted. Text that looks like a common secret (API tokens, private keys, JWTs) is refused before any store sees it; the filter knows formats, so an unusual key can pass and is yours to keep out. The SQLite index is a cache: delete it and it is rebuilt from the files, except the event log and tool metrics, which only `brain.db` keeps (`brain doctor` counts them). `data/journal.db` is not a cache: it holds when the vault held each record, which no file can give back. Never delete it to rebuild; `brain daily` backs it up and `brain journal restore` merges a backup. An agent whose relations are still only in `brain.db` (0.9.1 and before) moves them into `relations.md` with `brain graph migrate`, behind a checked backup; until then recall reads them where they are, and a new relation is refused with that instruction. Details in [`docs/VAULT_SCHEMA.md`](docs/VAULT_SCHEMA.md).
+
+## Memory constellation
+
+`brain graph view` draws the project's memories as a star field in one page, `data/graph.html`, and prints where it wrote it with the counts: memories, entities and links by type. `--open` opens it in the system browser. Every session end writes it again; `session: {graph_view: false}` in brain.yaml turns that off. A failure there never stops the close: the reply says `graph: failed: …` and the close marker is still written.
+
+Every fact, decision, correction, pattern and episode is a star, and so is every entity a relation names. The sidebar groups them into topics: a fact's or pattern's heading in `facts.md` or `patterns.md`, and Decisions, Corrections, Episodes and Entities. Four kinds of link join them, each in its own colour:
+
+| Link | Colour | Joins |
+|---|---|---|
+| semantic | blue | each memory to its three nearest in meaning, at a cosine of 0.62 or more |
+| temporal | teal | memories of the same day, in the order they were written |
+| entity | amber | the two entities of a relation, and a memory to each entity it names (names of four characters or more) |
+| causal | violet | a memory to the one it supersedes |
+
+Meaning links need the stored vectors: install `brain-core-mcp[vectors]`, set `stores.vectors` in brain.yaml and run `brain index`. Without them the page is still drawn with the other three kinds, and the command says why the meaning links are missing.
+
+The page holds your memory text in plain form. It is written only into `data/`, which the agent folder's `.gitignore` keeps out of git, and brain-core sends it nowhere. It needs no server: open the file. The viewer is [graphify-constellation](https://github.com/xy-claude/graphify-constellation) (MIT), built on Hindsight's constellation view; its licences are in `src/brain_core/viewer/THIRD_PARTY_NOTICES`.
 
 ## Requirements
 
