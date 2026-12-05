@@ -1,10 +1,12 @@
 """``brain adopt``: put an existing Claude Code agent folder on brain-core without touching
-its CLAUDE.md, skills or vault. Writes brain.yaml, adds the ``brain`` MCP server, merges the
-four hooks, renders the memory rule, then backfills the SQLite index. Idempotent: every step
-reports written | kept."""
+its CLAUDE.md, skills or vault. Writes brain/brain.yaml and brain/.gitignore, adds the ``brain``
+MCP server, merges the four hooks, renders the memory rule, then backfills the SQLite index. A
+hook or server the user settings already run in every project is not added again. Idempotent:
+every step reports written | added | kept | kept (user level), and ``wrote`` lists the files."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 from datetime import date
@@ -48,14 +50,17 @@ def adopt_agent(
 ) -> dict[str, Any]:
     path = path.resolve()
     out: dict[str, Any] = {}
+    wrote: list[Path] = []
     found = find_config(path)  # brain/brain.yaml or brain.yaml: an agent already
     if force and found and found != path / "brain.yaml":
-        # a root brain.yaml beside it would get the MCP entry and the hooks, with its own data
+        # --force rewrites a root brain.yaml in place; a second config beside one in brain/
+        # would get the MCP entry and the hooks, with its own data
         raise ValueError(f"{found} exists: --force rewrites only a root brain.yaml; edit it there")
-    cfg = found if found and not force else path / "brain.yaml"
+    cfg = found or path / "brain" / "brain.yaml"  # a new agent's memory goes in brain/
     if found and not force:
         out["brain.yaml"] = "kept"
     else:
+        cfg.parent.mkdir(exist_ok=True)
         cfg.write_text(
             _yaml(
                 name,
@@ -68,28 +73,43 @@ def adopt_agent(
                 marker,
                 transcripts,
                 path,
+                cfg.parent != path,
             ),
             encoding="utf-8",
         )
         out["brain.yaml"] = "written"
+        wrote.append(cfg)
+    if cfg.parent != path:  # data/ and the memory page hold memory text, as brain init keeps them
+        ignore = cfg.parent / ".gitignore"
+        out["brain/.gitignore"] = "kept" if ignore.exists() else "written"
+        if not ignore.exists():
+            ignore.write_text((PACK / "_gitignore").read_text(encoding="utf-8"), encoding="utf-8")
+            wrote.append(ignore)
 
+    home = Path.home()
+    user_hooks = _json(home / ".claude" / "settings.json").get("hooks") or {}
     binary = brain_bin or _this_brain()
     mcp = path / ".mcp.json"
     servers = json.loads(mcp.read_text()) if mcp.exists() else {"mcpServers": {}}
     if "brain" in servers.setdefault("mcpServers", {}) and not force:
         out[".mcp.json"] = "kept"
+    elif _serves_any((_json(home / ".claude.json").get("mcpServers") or {}).get("brain")):
+        out[".mcp.json"] = "kept (user level)"
     else:
         servers["mcpServers"]["brain"] = {"command": binary, "args": ["serve", str(cfg)]}
         mcp.write_text(json.dumps(servers, indent=2) + "\n", encoding="utf-8")
         out[".mcp.json"] = "written"
+        wrote.append(mcp)
 
     local = path / ".claude" / "settings.local.json"
     target = local if local.exists() else path / ".claude" / "settings.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
     settings = json.loads(target.read_text()) if target.exists() else {}
     hooks = settings.setdefault("hooks", {})
     added = []
     for event, sub in HOOKS.items():
+        if _runs(user_hooks.get(event), sub, anywhere=True):
+            out[f"hook {event}"] = "kept (user level)"  # twice per event otherwise
+            continue
         tail = (
             f"command -v \"{binary}\" >/dev/null || echo '{_MISSING}'"
             if event == "SessionStart"
@@ -97,19 +117,18 @@ def adopt_agent(
         )
         cmd = f'"{binary}" {sub} --path "{cfg}" 2>/dev/null || {tail}'
         groups = hooks.setdefault(event, [])
-        if any(
-            f" {sub} " in h.get("command", "") and "brain" in h.get("command", "")
-            for g in groups
-            for h in g.get("hooks", [])
-        ):
+        if _runs(groups, sub):
+            out[f"hook {event}"] = "kept"
             continue
         groups.append({"hooks": [{"type": "command", "command": cmd}]})
+        out[f"hook {event}"] = "added"
         added.append(event)
     if added:
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(
             json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-    out[target.name] = f"hooks added: {', '.join(added)}" if added else "kept"
+        wrote.append(target)
 
     subs = {"name": name, "user": user, "bank": bank or "", "today": date.today().isoformat()}
     rendered = []
@@ -123,8 +142,37 @@ def adopt_agent(
             Template(src.read_text(encoding="utf-8")).safe_substitute(subs), encoding="utf-8"
         )
         rendered.append(rule)
+        wrote.append(dest)
     out["rules"] = f"rendered: {', '.join(rendered)}" if rendered else "kept"
+    out["wrote"] = [f.relative_to(path).as_posix() for f in wrote]  # e.g. to keep out of git
     return out
+
+
+def _json(path: Path) -> dict[str, Any]:
+    """A JSON settings file, or {} when it is missing or unreadable."""
+    with contextlib.suppress(OSError, ValueError):
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    return {}
+
+
+def _runs(groups: Any, sub: str, *, anywhere: bool = False) -> bool:
+    """One event's hook groups already run ``brain <sub>``. At user level (``anywhere``) only a
+    command without --path counts: it finds each project's own brain.yaml."""
+    for g in groups if isinstance(groups, list) else []:
+        for h in g.get("hooks", []) if isinstance(g, dict) else []:
+            c = f"{h.get('command', '')} "
+            bound = " --path" in c or " -p " in c
+            if f" {sub} " in c and "brain" in c and not (anywhere and bound):
+                return True
+    return False
+
+
+def _serves_any(server: Any) -> bool:
+    """A user-level ``brain`` server started as ``brain serve`` with no path finds each
+    project's own brain.yaml."""
+    args = server.get("args", []) if isinstance(server, dict) else []
+    return args[:1] == ["serve"] and all(a == "." or a.startswith("-") for a in args[1:])
 
 
 def _this_brain() -> str:
@@ -146,6 +194,7 @@ def _yaml(
     marker: str | None,
     transcripts: str,
     path: Path,
+    inside: bool = False,
 ) -> str:
     lines = [
         f"# {name} — written by `brain adopt` on {date.today().isoformat()}. "
@@ -168,5 +217,6 @@ def _yaml(
         lines.append(f"  peers: ['{peers}']")
     lines.append(f"  queue: {queue or './data/hindsight_queue.jsonl'}")
     lines.append(f"  marker: {marker or './data/last_close.txt'}")
-    lines += ["status:", "  context_files: [CLAUDE.md, .claude/rules/*.md]"]
+    up = "../" if inside else ""  # in brain/, project files are one folder up
+    lines += ["status:", f"  context_files: [{up}CLAUDE.md, {up}.claude/rules/*.md]"]
     return "\n".join(lines) + "\n"

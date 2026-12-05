@@ -238,7 +238,7 @@ brain hindsight install                 # copies the key into ~/.config/hindsigh
 brain adopt ~/Agents/Atlas --vault ~/Agents/Atlas/vault --bank atlas-brain --user Alex
 ```
 
-Adds `brain.yaml`, the `brain` MCP server, the four hooks and the memory rule to an existing Claude Code folder, then indexes its facts. CLAUDE.md, skills and the vault are left alone, and every record already in the vault becomes searchable on the first recall; omit `--bank` to run lite.
+Adds `brain/brain.yaml` (with a `brain/.gitignore` for its data and page), the `brain` MCP server, the four hooks and the memory rule to an existing Claude Code folder, then indexes its facts. CLAUDE.md, skills and the vault are left alone, and every record already in the vault becomes searchable on the first recall; omit `--bank` to run lite. A hook or a `brain` server your user settings already run in every project (no `--path`) is not added again, so it does not run twice: it is reported `kept (user level)`. The `wrote` lines list every file it wrote.
 
 ### Linux
 

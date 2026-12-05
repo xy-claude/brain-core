@@ -94,8 +94,9 @@ def adopt_cmd(
         bool, typer.Option("--force", help="Rewrite brain.yaml, the MCP entry and the rules.")
     ] = False,
 ) -> None:
-    """Put an existing agent folder on brain-core: brain.yaml, the `brain` MCP server, the four
-    hooks, the memory rule, then `brain index`. CLAUDE.md, skills and the vault are not touched."""
+    """Put an existing agent folder on brain-core: brain/brain.yaml, the `brain` MCP server, the
+    four hooks (each one your user settings already run is left there), the memory rule, then
+    `brain index`. CLAUDE.md, skills and the vault are not touched; `wrote` lists every file."""
     from brain_core.cli.adopt import adopt_agent
     from brain_core.stores.vault import VaultStore as _VS
 
@@ -119,7 +120,8 @@ def adopt_cmd(
         typer.echo(f"ERROR: {e}", err=True)
         raise typer.Exit(code=1) from e
     for k, v in out.items():
-        typer.echo(f"  {k:22} {v}")
+        for item in (v if isinstance(v, list) else [v]) or ["nothing"]:
+            typer.echo(f"  {k:22} {item}")
     with _open(path) as agent:
         v = next((s for s in agent.stores if isinstance(s, _VS)), None)
         sq = agent.stores[0]

@@ -14,6 +14,107 @@ from brain_core.agent import Agent
 from brain_core.cli.main import app
 
 runner = CliRunner()
+EVENTS = {"SessionStart", "Stop", "PreCompact", "PostToolUseFailure"}
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A home of the test's own: the real user settings would decide which hooks adopt adds."""
+    h = tmp_path / "home"
+    (h / ".claude").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(h))
+    monkeypatch.setenv("USERPROFILE", str(h))
+    return h
+
+
+def user_hooks(home: Path, commands: dict[str, str]) -> None:
+    hooks = {e: [{"hooks": [{"type": "command", "command": c}]}] for e, c in commands.items()}
+    (home / ".claude" / "settings.json").write_text(json.dumps({"hooks": hooks}))
+
+
+USER_LEVEL = {
+    "SessionStart": '"/opt/bin/brain" brief --hook 2>/dev/null || true',
+    "Stop": '"/opt/bin/brain" capture 2>/dev/null || true',
+    "PreCompact": '"/opt/bin/brain" capture 2>/dev/null || true',
+    "PostToolUseFailure": '"/opt/bin/brain" recall --hook 2>/dev/null || true',
+}
+
+
+def adopt(tmp_path: Path) -> tuple[Path, dict[str, object]]:
+    from brain_core.cli.adopt import adopt_agent
+
+    agent_dir = tmp_path / "Atlas"
+    (agent_dir / ".claude" / "rules").mkdir(parents=True)
+    (agent_dir / "CLAUDE.md").write_text("# Atlas\n")
+    (tmp_path / "vault").mkdir()
+    out = adopt_agent(
+        agent_dir, name="Atlas", user="Alex", vault=tmp_path / "vault", bank=None, brain_bin="b"
+    )
+    return agent_dir, out
+
+
+def test_adopt_writes_brain_folder(tmp_path: Path) -> None:
+    from brain_core.status import _context
+
+    agent_dir, out = adopt(tmp_path)
+    cfg = agent_dir / "brain" / "brain.yaml"
+    assert out["brain.yaml"] == "written" and cfg.is_file()
+    assert not (agent_dir / "brain.yaml").exists()
+    serve = json.loads((agent_dir / ".mcp.json").read_text())["mcpServers"]["brain"]["args"]
+    assert serve == ["serve", str(cfg)]
+    ignored = (agent_dir / "brain" / ".gitignore").read_text().splitlines()
+    assert "data/" in ignored and "memory-graph.html" in ignored
+    with Agent.from_config(cfg) as agent:
+        assert agent.data_dir == (agent_dir / "brain" / "data").resolve()
+        assert agent.project_dir == agent_dir.resolve()
+        files = _context(agent)["files"]
+    assert "../CLAUDE.md" in files and "../.claude/rules/04-memory.md" in files
+
+
+def test_adopt_skips_user_level_hooks(tmp_path: Path, home: Path) -> None:
+    user_hooks(home, USER_LEVEL)
+    agent_dir, out = adopt(tmp_path)
+    for event in EVENTS:
+        assert out[f"hook {event}"] == "kept (user level)"
+    settings = agent_dir / ".claude" / "settings.json"
+    assert not settings.exists() or not json.loads(settings.read_text()).get("hooks")
+
+
+def test_adopt_adds_missing_hooks(tmp_path: Path, home: Path) -> None:
+    # a user-level hook bound to another agent's brain.yaml does not run this project's memory
+    user_hooks(home, {"Stop": '"/opt/bin/brain" capture --path /elsewhere/brain.yaml'})
+    agent_dir, out = adopt(tmp_path)
+    hooks = json.loads((agent_dir / ".claude" / "settings.json").read_text())["hooks"]
+    assert set(hooks) == EVENTS
+    assert {out[f"hook {e}"] for e in EVENTS} == {"added"}
+
+
+def test_adopt_skips_user_level_mcp(tmp_path: Path, home: Path) -> None:
+    servers = {"brain": {"type": "stdio", "command": "/opt/bin/brain", "args": ["serve"]}}
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": servers}))
+    agent_dir, out = adopt(tmp_path)
+    assert out[".mcp.json"] == "kept (user level)"
+    assert not (agent_dir / ".mcp.json").exists()
+
+
+def test_adopt_reports_written_files(tmp_path: Path) -> None:
+    agent_dir, out = adopt(tmp_path)
+    wrote = out["wrote"]
+    assert isinstance(wrote, list)
+    assert sorted(wrote) == [
+        ".claude/rules/04-memory.md",
+        ".claude/settings.json",
+        ".mcp.json",
+        "brain/.gitignore",
+        "brain/brain.yaml",
+    ]
+    assert all((agent_dir / f).is_file() for f in wrote)
+    from brain_core.cli.adopt import adopt_agent
+
+    again = adopt_agent(
+        agent_dir, name="Atlas", user="Alex", vault=tmp_path / "vault", bank=None, brain_bin="b"
+    )
+    assert again["wrote"] == []
 
 
 def test_adopt_is_additive_and_idempotent(tmp_path: Path) -> None:
@@ -45,6 +146,7 @@ def test_adopt_is_additive_and_idempotent(tmp_path: Path) -> None:
     assert re.search(r"brain\.yaml\s+written", r.stdout) and re.search(
         r"index\s+2 new rows", r.stdout
     )
+    assert re.search(r"wrote\s+brain/brain\.yaml", r.stdout)
     servers = json.loads((agent_dir / ".mcp.json").read_text())["mcpServers"]
     assert set(servers) == {"other", "brain"} and servers["brain"]["args"][0] == "serve"
     hooks = json.loads((agent_dir / ".claude" / "settings.json").read_text())["hooks"]
@@ -54,7 +156,7 @@ def test_adopt_is_additive_and_idempotent(tmp_path: Path) -> None:
     rule = (agent_dir / ".claude" / "rules" / "04-memory.md").read_text()
     assert rule.startswith("# Atlas — Memory") and "Alex, N items staged" in rule
     assert not (agent_dir / "CLAUDE.md").read_text().startswith("# brain")  # never touched
-    with Agent.from_config(agent_dir / "brain.yaml") as agent:
+    with Agent.from_config(agent_dir / "brain" / "brain.yaml") as agent:
         assert "hindsight" not in {s.name for s in agent.stores}  # no --bank → lite
         assert agent.config.session.peers == ["../*/sync.md"]
         assert agent.brain_recall("two fact")["results"][0]["source"].startswith("facts.md:")
