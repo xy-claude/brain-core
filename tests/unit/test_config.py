@@ -92,3 +92,18 @@ def test_a_notes_folder_can_carry_the_name_its_ids_use(tmp_path: Path) -> None:
     )
     cfg = BrainConfig.from_yaml(tmp_path / "brain.yaml")
     assert [getattr(p, "name", None) for p in cfg.stores.notes] == ["shared", "team"]
+
+
+def test_derive_is_off_by_default() -> None:
+    assert BrainConfig.model_validate({"name": "a"}).derive is None
+
+
+def test_derive_block_takes_its_defaults() -> None:
+    d = BrainConfig.model_validate({"name": "a", "derive": {}}).derive
+    assert d is not None
+    assert (d.runner, d.model, d.calls, d.backfill_days) == ("api", "claude-haiku-5-5", 6, 2)
+
+
+def test_derive_block_refuses_unknown_keys() -> None:
+    with pytest.raises(ValidationError):
+        BrainConfig.model_validate({"name": "a", "derive": {"enabled": True}})

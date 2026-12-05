@@ -181,6 +181,18 @@ class ModelsConfig(BaseModel):
     items: list[ModelItem] = Field(default_factory=_default_models)
 
 
+class DeriveConfig(BaseModel):
+    """``brain derive``: a small model reads past sessions and stages what is worth keeping in
+    the inbox. Nothing is saved until a person or the agent confirms it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    runner: Literal["api", "claude"] = "api"  # as for `models`
+    model: str = "claude-haiku-5-5"
+    calls: int = 6  # LLM calls per run
+    backfill_days: int = 2  # the first run reads no further back than this
+
+
 class StatusConfig(BaseModel):
     """What ``brain_status`` measures as always-loaded context. Globs, relative to brain.yaml."""
 
@@ -244,6 +256,7 @@ class BrainConfig(BaseModel):
     cron: CronConfig = Field(default_factory=CronConfig)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     models: ModelsConfig | None = None  # absent: no mental models are written
+    derive: DeriveConfig | None = None  # absent: nothing is derived
 
     @field_validator("name")
     @classmethod
