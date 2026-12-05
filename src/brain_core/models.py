@@ -24,9 +24,9 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from brain_core import recall
+from brain_core import embed, recall
 from brain_core.config import ModelItem
-from brain_core.stores.vault import _SECRET, VaultStore, redact
+from brain_core.stores.vault import _SECRET, VaultStore, _Lock, redact
 from brain_core.stores.vault import read_text as _read
 
 if TYPE_CHECKING:
@@ -57,6 +57,16 @@ Rules:
 - When records disagree, the newer date wins; say what changed and cite both. A record marked
   (superseded) is an old value: mention it only as history.
 - Write dates as YYYY-MM-DD. Plain words, no preamble, no closing remark."""
+
+
+LOCK_WAIT = 1800.0  # seconds a run waits for another workspace's run to free the model
+
+
+def llm_lock() -> _Lock:
+    """The machine lock a model run holds: the daily and weekly jobs of every workspace start
+    in the same minute, and one model process runs at a time. Waiting longer than LOCK_WAIT
+    raises TimeoutError."""
+    return _Lock(embed.home() / "derive", wait=LOCK_WAIT)  # the file derive's first build locked
 
 
 class RunnerError(RuntimeError):

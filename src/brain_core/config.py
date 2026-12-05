@@ -193,6 +193,18 @@ class DeriveConfig(BaseModel):
     backfill_days: int = Field(2, ge=0, le=30)  # the first run reads no further back than this
 
 
+class DreamConfig(BaseModel):
+    """``brain dream``: once a week a small model reads groups of related facts and patterns
+    and stages retires, merges and new patterns in the inbox. Nothing changes until confirmed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    runner: Literal["api", "claude"] = "api"  # as for `models`
+    model: str = "claude-haiku-5-5"
+    calls: int = 4  # groups sent per run
+    min_new: int = 20  # new records since the last dream before a run calls the model
+
+
 class StatusConfig(BaseModel):
     """What ``brain_status`` measures as always-loaded context. Globs, relative to brain.yaml."""
 
@@ -257,6 +269,7 @@ class BrainConfig(BaseModel):
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     models: ModelsConfig | None = None  # absent: no mental models are written
     derive: DeriveConfig | None = None  # absent: nothing is derived
+    dream: DreamConfig | None = None  # absent: no dream
 
     @field_validator("name")
     @classmethod

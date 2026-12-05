@@ -117,3 +117,18 @@ def test_derive_calls_must_be_positive() -> None:
 def test_derive_backfill_cannot_be_negative() -> None:
     with pytest.raises(ValidationError):
         BrainConfig.model_validate({"name": "a", "derive": {"backfill_days": -1}})
+
+
+def test_dream_is_off_by_default() -> None:
+    assert BrainConfig.model_validate({"name": "a"}).dream is None
+
+
+def test_dream_block_takes_its_defaults() -> None:
+    d = BrainConfig.model_validate({"name": "a", "dream": {}}).dream
+    assert d is not None
+    assert (d.runner, d.model, d.calls, d.min_new) == ("api", "claude-haiku-5-5", 4, 20)
+
+
+def test_dream_block_refuses_unknown_keys() -> None:
+    with pytest.raises(ValidationError):
+        BrainConfig.model_validate({"name": "a", "dream": {"weekly": True}})

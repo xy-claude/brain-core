@@ -195,3 +195,10 @@ def test_the_api_runner_says_how_to_install_the_sdk(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("importlib.import_module", missing)
     with pytest.raises(models.RunnerError, match=r"brain-core-mcp\[api\]"):
         models.run_api("s", "p")
+
+
+def test_llm_lock_is_the_lock_derive_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from brain_core.stores.vault import _Lock
+
+    monkeypatch.setenv("BRAIN_EMBED_HOME", str(tmp_path))
+    assert models.llm_lock().path == _Lock(tmp_path / "derive").path

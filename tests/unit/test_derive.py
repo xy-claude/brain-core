@@ -617,10 +617,10 @@ def test_a_held_lock_ends_the_wait_and_keeps_the_brief(
     import fcntl
     from datetime import date
 
-    from brain_core import cron, derive
+    from brain_core import cron
 
     monkeypatch.setenv("BRAIN_EMBED_HOME", str(tmp_path / "embed"))
-    monkeypatch.setattr(derive, "LOCK_WAIT", 0.1)
+    monkeypatch.setattr(models, "LOCK_WAIT", 0.1)
     agent = make(tmp_path)
     session(tmp_path, agent, SAID, at=datetime.now(UTC))
     lock = _Lock(embed.home() / "derive").path
@@ -693,7 +693,7 @@ def test_a_lock_held_too_long_is_reported(tmp_path: Path, monkeypatch: pytest.Mo
         def __exit__(self, *exc: object) -> None:
             raise AssertionError("never entered")
 
-    monkeypatch.setattr("brain_core.derive._Lock", Busy)
+    monkeypatch.setattr("brain_core.models._Lock", Busy)
     agent = make(tmp_path)
     session(tmp_path, agent, SAID)
     fake = Fake()

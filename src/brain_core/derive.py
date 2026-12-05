@@ -22,10 +22,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from brain_core import embed, models, recall, remember
+from brain_core import models, recall, remember
 from brain_core.stores.base import Kind
 from brain_core.stores.transcripts import TranscriptStore, _rows, project_dir
-from brain_core.stores.vault import VaultStore, _Lock, read_text, redact, refuses_write
+from brain_core.stores.vault import VaultStore, read_text, redact, refuses_write
 
 if TYPE_CHECKING:
     from brain_core.agent import Agent
@@ -48,7 +48,6 @@ KNOWN_JACCARD = 0.6  # token overlap with a held record of the kind: already kno
 QUIET_MINUTES = 30  # a transcript written to more recently is a session still running
 MAX_AGE_DAYS = 14  # a run never reads further back, however long derive was off
 TIMEOUT = 300.0  # seconds one model call may take
-LOCK_WAIT = 1800.0  # seconds a run waits for another workspace's run to free the model
 SECTION = "Derived proposals"
 KINDS = ("fact", "decision", "correction", "pattern")
 _TOOL = ("$ ", "[", "→")  # how the transcript parser starts a tool call or a tool result
@@ -330,10 +329,10 @@ def run(
     # every workspace's daily job starts in the same minute: one model process at a time
     with contextlib.ExitStack() as stack:
         try:
-            stack.enter_context(_Lock(embed.home() / "derive", wait=LOCK_WAIT))
+            stack.enter_context(models.llm_lock())
         except TimeoutError:
             error = (
-                f"another workspace held the model lock for {LOCK_WAIT / 60:g} minutes; "
+                f"another workspace held the model lock for {models.LOCK_WAIT / 60:g} minutes; "
                 "this run is skipped"
             )
             return _failed(agent, out, "", error, dry_run)
