@@ -9,17 +9,18 @@ applied when a person or the agent confirms it (``brain retire``, ``brain_rememb
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, cast
 
-from brain_core import graph_view, recall, remember
+from brain_core import graph_view, models, recall, remember
 from brain_core.derive import _jaccard
 from brain_core.stores.base import Kind
-from brain_core.stores.vault import VaultStore, refuses_write
+from brain_core.stores.vault import VaultStore, read_text, refuses_write
 
 if TYPE_CHECKING:
     from brain_core.agent import Agent
@@ -45,6 +46,7 @@ GROUP_MAX = 30  # newest lines a group keeps
 TEXT_CHARS = 300
 SHOWN_CHARS = 120  # of a quoted line in the inbox
 KNOWN_JACCARD = 0.6  # token overlap with a live pattern: already known
+TIMEOUT = 300.0  # seconds one model call may take
 SECTION = "Dream proposals"
 KINDS = ("fact", "pattern")
 ACTIONS = ("retire", "merge", "pattern")
@@ -251,3 +253,133 @@ def check(
 def _cut(text: str) -> str:
     text = " ".join(text.split())
     return text[:SHOWN_CHARS] + "…" if len(text) > SHOWN_CHARS else text
+
+
+# ── a run ─────────────────────────────────────────────────────────────────────
+
+
+def runner_for(agent: Agent) -> models.Runner:
+    """The model ``dream:`` names, on the runner it names, with a time limit per call."""
+    cfg = agent.config.dream
+    assert cfg is not None
+    fn = models.run_api if cfg.runner == "api" else models.run_claude
+    return lambda system, text: fn(system, text, cfg.model, timeout=TIMEOUT)
+
+
+def stage(agent: Agent, vault: VaultStore, proposals: list[Proposal]) -> int:
+    """Append the proposals never staged before under ``## Dream proposals`` of the inbox, and
+    log their keys: a line someone deleted does not come back. Returns how many were added."""
+    fresh = _fresh(agent, proposals)
+    if not fresh:
+        return 0
+    inbox = vault.root / agent.config.session.inbox
+    added = vault.append_section(inbox, SECTION, [p.line() for p in fresh])
+    for p in fresh:
+        agent.log_event("dream_staged", {"key": p.key()})
+    return added
+
+
+def _fresh(agent: Agent, proposals: list[Proposal]) -> list[Proposal]:
+    out: dict[str, Proposal] = {}
+    for p in proposals:
+        key = p.key()
+        if key not in out and not agent.db.fetchone(
+            "SELECT 1 FROM events WHERE event_type = 'dream_staged' "
+            "AND json_extract(payload, '$.key') = ?",
+            (key,),
+        ):
+            out[key] = p
+    return list(out.values())
+
+
+def run(
+    agent: Agent,
+    *,
+    run: models.Runner | None = None,
+    dry_run: bool = False,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Send the groups that hold something new since the last dream (at most ``dream.calls``,
+    largest first) to the model and stage the proposals that hold. One model run at a time per
+    machine. ``dry_run``: the lines are returned instead of staged, and no event is written. A
+    failed call ends the run without a ``dream`` event, so the next run sends the groups again."""
+    out: dict[str, Any] = {
+        "groups": 0,
+        "staged": 0,
+        "dropped": dict.fromkeys(("invalid", "known", "secret"), 0),
+        "error": None,
+        "skipped": None,
+        "lines": [],
+    }
+    cfg = agent.config.dream
+    vault = next((s for s in agent.stores if isinstance(s, VaultStore)), None)
+    if cfg is None or vault is None:
+        out["skipped"] = "dream is off" if cfg is None else "stores.vault is not set"
+        return out
+    now = now or datetime.now(UTC)
+    last = agent.recent_events(event_type="dream", limit=1)
+    since = datetime.fromisoformat(str(last[0].payload["at"])) if last else None
+    every = items(agent, vault)
+    new = sum(is_new(i, since) for i in every)
+    if new < cfg.min_new:
+        out["skipped"] = f"{new} new records since the last dream (min_new {cfg.min_new})"
+        return out
+    index = agent.vectors
+    try:
+        vectors = index.matrix() if index is not None else None
+    except ImportError:
+        vectors = ([], None)  # _nearest checks numpy first and says it is missing
+    sent = groups(every, vectors, since)[: cfg.calls]
+    patterns = [i for i in every if i.kind == "pattern"]
+    day = now.astimezone().date().isoformat()
+    ask = run
+    # every workspace's weekly job starts in the same minute, and a daily derive may be running
+    with contextlib.ExitStack() as stack:
+        try:
+            if sent:
+                stack.enter_context(models.llm_lock())
+        except OSError as e:  # Windows stops waiting for a lock after 10 s
+            error = f"another model run held the machine lock ({e}); the next run tries again"
+            return _failed(agent, out, error, dry_run)
+        for group in sent:
+            ask = ask or runner_for(agent)
+            try:
+                reply = ask(SYSTEM, prompt(group))
+            except Exception as e:  # without a key the SDK raises TypeError
+                error = str(e) if isinstance(e, models.RunnerError) else f"{type(e).__name__}: {e}"
+                return _failed(agent, out, error, dry_run)
+            out["groups"] += 1
+            kept, why = check(parse(reply), group, patterns, day)
+            for k, n in why.items():
+                out["dropped"][k] += n
+            if dry_run:
+                out["lines"] += [p.line() for p in _fresh(agent, kept)]
+            else:
+                out["staged"] += stage(agent, vault, kept)
+    if not dry_run:
+        agent.log_event("dream", {"at": now.isoformat()})
+    return out
+
+
+def _failed(agent: Agent, out: dict[str, Any], error: str, dry_run: bool) -> dict[str, Any]:
+    out["error"] = error
+    if not dry_run:
+        agent.log_event("dream_error", {"error": error})
+    return out
+
+
+def waiting(agent: Agent, vault: VaultStore) -> int:
+    """Proposals still in the inbox: a line confirmed or deleted no longer waits."""
+    inbox = vault.root / agent.config.session.inbox
+    if not inbox.exists():
+        return 0
+    return sum(1 for ln in read_text(inbox).splitlines() if ln.startswith("- dream proposal"))
+
+
+def last_error(agent: Agent) -> str | None:
+    """The newest run failure, unless a run finished after it."""
+    failed = agent.recent_events(event_type="dream_error", limit=1)
+    done = agent.recent_events(event_type="dream", limit=1)
+    if not failed or (done and done[0].id > failed[0].id):
+        return None
+    return str(failed[0].payload.get("error", ""))

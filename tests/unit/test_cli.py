@@ -667,3 +667,44 @@ def test_cli_derive_refuses_a_missing_transcript(
         assert runner.invoke(app, args).exit_code == 2
     with Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml") as agent:
         assert agent.recent_events(event_type="derive_error") == []
+
+
+def test_cli_dream_off_says_how_to_turn_it_on(tmp_path: Path) -> None:
+    from brain_core.cli.init import init_agent
+
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    r = runner.invoke(app, ["dream", "--path", str(tmp_path / "atlas")])
+    assert r.exit_code == 0, r.output
+    assert "dream is off: add a dream: block to brain.yaml" in r.output
+
+
+def _dream_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: object) -> Path:
+    """An agent with two related facts; returns its inbox."""
+    from brain_core import dream
+    from tests.unit.test_dream import make, related, vault_of
+
+    agent = make(tmp_path)
+    related(agent)
+    monkeypatch.setattr(dream, "runner_for", lambda agent: fake)
+    return vault_of(agent).root / agent.config.session.inbox
+
+
+def test_cli_dream_dry_run_prints_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_dream import PATTERN, Fake
+
+    inbox = _dream_cli(tmp_path, monkeypatch, Fake(PATTERN))
+    held = inbox.read_bytes() if inbox.exists() else None
+    r = runner.invoke(app, ["dream", "--path", str(tmp_path / "atlas"), "--dry-run"])
+    assert r.exit_code == 0, r.output
+    assert "- dream proposal (" in r.output and "[pattern] Moves the deploy window" in r.output
+    assert "dreamed: 1 group(s), 0 staged, dropped 0 invalid, 0 known, 0 secret" in r.output
+    assert (inbox.read_bytes() if inbox.exists() else None) == held
+
+
+def test_cli_dream_failure_exits_non_zero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_dream import Fake
+
+    _dream_cli(tmp_path, monkeypatch, Fake(error="no claude"))
+    r = runner.invoke(app, ["dream", "--path", str(tmp_path / "atlas")])
+    assert r.exit_code == 1
+    assert "dream failed: no claude" in r.output

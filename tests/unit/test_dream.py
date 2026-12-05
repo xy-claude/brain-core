@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -9,9 +12,23 @@ from typing import Any
 import pytest
 import yaml
 
-from brain_core import Agent
+from brain_core import Agent, models
 from brain_core.cli.init import init_agent
-from brain_core.dream import SYSTEM, Item, Proposal, check, groups, items, parse, prompt
+from brain_core.dream import (
+    SYSTEM,
+    Item,
+    Proposal,
+    check,
+    groups,
+    items,
+    last_error,
+    parse,
+    prompt,
+    run,
+    stage,
+    waiting,
+)
+from brain_core.dream import runner_for as real_runner_for
 from brain_core.stores.vault import VaultStore
 
 TODAY = date.today()  # init_agent dates its own seed records today
@@ -270,3 +287,211 @@ def test_the_key_ignores_citation_order_and_the_day() -> None:
     two = Proposal("pattern", ("b" * 16, "a" * 16), "pattern", "Moves often.", "2027-01-01", ())
     assert one.key() == two.key() and len(one.key()) == 16
     assert one.key() != Proposal("merge", one.ids, "pattern", one.text, DAY, ()).key()
+
+
+# ── a run ─────────────────────────────────────────────────────────────────────
+
+LATER = datetime.now(UTC) + timedelta(days=1)  # a run after every record a test writes
+PAIR = ("The deploy window is Friday afternoon", "The deploy window is Thursday afternoon")
+TOPICS = [
+    PAIR,
+    ("The coffee machine sits on floor three", "The coffee machine sits on floor four"),
+    ("Invoices go out on the first Monday", "Invoices go out on the second Monday"),
+]
+RETIRE = {"retire": [{"old": 1, "new": 2}]}
+PATTERN = {"pattern": [{"ids": [1, 2], "text": "Moves the deploy window often."}]}
+
+
+class Fake:
+    """A runner that records each prompt and answers ``reply``, or fails with ``error``."""
+
+    def __init__(self, reply: dict[str, Any] | None = None, error: str = "") -> None:
+        self.reply = json.dumps(reply or {})
+        self.error = error
+        self.prompts: list[str] = []
+
+    def __call__(self, system: str, text: str) -> str:
+        self.prompts.append(text)
+        if self.error:
+            raise models.RunnerError(self.error)
+        return self.reply
+
+
+def related(agent: Agent, topics: list[tuple[str, str]] | None = None) -> None:
+    """Two linked facts per topic, the first older than the second."""
+    for a, b in topics or [PAIR]:
+        fact(agent, a, ago(30))
+        fact(agent, b, ago(2))
+
+
+def events(agent: Agent, kind: str) -> int:
+    return len(agent.recent_events(event_type=kind, limit=1000))
+
+
+def test_a_run_stages_proposals_and_changes_no_memory(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    related(agent)
+    vault = vault_of(agent)
+    files = [vault.root / n for n in ("facts.md", "patterns.md", "record_meta.md")]
+    held = [f.read_bytes() if f.exists() else None for f in files]
+    fake = Fake({**RETIRE, **PATTERN})
+    out = run(agent, run=fake, now=LATER)
+    assert out["staged"] == 2 and out["groups"] == 1 and out["error"] is None
+    assert "[1] (fact, " in fake.prompts[0] and PAIR[1] in fake.prompts[0]
+    assert [f.read_bytes() if f.exists() else None for f in files] == held
+    assert waiting(agent, vault) == 2 and events(agent, "dream") == 1
+
+
+def test_fewer_new_records_than_min_new_calls_nothing(tmp_path: Path) -> None:
+    agent = make(tmp_path, {"min_new": 50})
+    related(agent)
+    fake = Fake(PATTERN)
+    out = run(agent, run=fake, now=LATER)
+    n = len(items(agent, vault_of(agent)))
+    assert out["skipped"] == f"{n} new records since the last dream (min_new 50)"
+    assert fake.prompts == [] and events(agent, "dream") == 0  # a skip never moves since
+
+
+def test_a_finished_run_moves_since(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    related(agent)
+    fake = Fake(PATTERN)
+    run(agent, run=fake, now=LATER)
+    out = run(agent, run=fake, now=LATER + timedelta(days=7))
+    assert out["skipped"] == "0 new records since the last dream (min_new 1)"
+    assert len(fake.prompts) == 1
+
+
+def test_a_deleted_proposal_is_not_staged_again(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    vault = vault_of(agent)
+    p = Proposal("pattern", ("a" * 16, "b" * 16), "pattern", "Moves often.", DAY, ())
+    assert stage(agent, vault, [p]) == 1
+    inbox = vault.root / agent.config.session.inbox
+    text = inbox.read_text(encoding="utf-8")
+    inbox.write_text(text.replace(p.line() + "\n", ""), encoding="utf-8")
+    assert waiting(agent, vault) == 0
+    assert stage(agent, vault, [p]) == 0 and waiting(agent, vault) == 0
+
+
+def test_groups_per_run_are_capped(tmp_path: Path) -> None:
+    agent = make(tmp_path, {"calls": 1})
+    related(agent, TOPICS)
+    fake = Fake()
+    assert run(agent, run=fake, now=LATER)["groups"] == 1 and len(fake.prompts) == 1
+
+
+def test_a_failed_run_is_retried_next_week(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    related(agent)
+    out = run(agent, run=Fake(error="boom"), now=LATER)
+    assert out["error"] == "boom" and last_error(agent) == "boom"
+    assert events(agent, "dream") == 0
+    good = Fake(PATTERN)
+    assert run(agent, run=good, now=LATER)["staged"] == 1 and len(good.prompts) == 1
+    assert last_error(agent) is None
+
+
+def test_any_runner_failure_is_reported_and_retried(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    related(agent)
+
+    def no_key(system: str, text: str) -> str:
+        raise TypeError("Could not resolve authentication method")
+
+    out = run(agent, run=no_key, now=LATER)
+    assert out["error"] == "TypeError: Could not resolve authentication method"
+    assert last_error(agent) == out["error"] and events(agent, "dream") == 0
+    good = Fake(PATTERN)
+    assert run(agent, run=good, now=LATER)["staged"] == 1 and len(good.prompts) == 1
+
+
+def test_a_lock_that_cannot_be_taken_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Busy:
+        """Windows' lock gives up after 10 s of waiting and raises."""
+
+        def __init__(self, path: Path) -> None:
+            pass
+
+        def __enter__(self) -> None:
+            raise OSError(36, "Resource deadlock avoided")
+
+        def __exit__(self, *exc: object) -> None:
+            raise AssertionError("never entered")
+
+    monkeypatch.setattr("brain_core.models._Lock", Busy)
+    agent = make(tmp_path)
+    related(agent)
+    fake = Fake(PATTERN)
+    out = run(agent, run=fake, now=LATER)
+    assert out["error"].startswith("another model run held the machine lock")
+    assert fake.prompts == [] and last_error(agent) == out["error"]
+    assert events(agent, "dream") == 0
+
+
+def test_dry_run_stages_nothing_and_logs_nothing(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    related(agent)
+    inbox = vault_of(agent).root / agent.config.session.inbox
+    held = inbox.read_bytes() if inbox.exists() else None
+    out = run(agent, run=Fake(PATTERN), dry_run=True, now=LATER)
+    assert out["staged"] == 0 and len(out["lines"]) == 1
+    assert out["lines"][0].startswith("- dream proposal (") and "[pattern]" in out["lines"][0]
+    failed = run(agent, run=Fake(error="boom"), dry_run=True, now=LATER)
+    assert failed["error"] == "boom"
+    assert (inbox.read_bytes() if inbox.exists() else None) == held
+    assert [events(agent, k) for k in ("dream", "dream_staged", "dream_error")] == [0, 0, 0]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock")
+def test_the_run_holds_the_llm_lock_while_the_model_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+
+    monkeypatch.setenv("BRAIN_EMBED_HOME", str(tmp_path / "embed"))
+    agent = make(tmp_path)
+    related(agent)
+    lock = models.llm_lock().path
+    held: list[bool] = []
+
+    def busy(system: str, text: str) -> str:
+        fd = os.open(lock, os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held.append(False)
+        except BlockingIOError:
+            held.append(True)
+        finally:
+            os.close(fd)
+        return "{}"
+
+    run(agent, run=busy, now=LATER)
+    assert held == [True]
+    fd = os.open(lock, os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # free again after the run
+    os.close(fd)
+
+
+def test_the_runner_is_the_configured_small_model_with_a_time_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = make(tmp_path)
+    seen: list[tuple[str | None, float]] = []
+
+    def fake(system: str, text: str, model: str | None = None, timeout: float = 0) -> str:
+        seen.append((model, timeout))
+        return "{}"
+
+    monkeypatch.setattr(models, "run_claude", fake)
+    real_runner_for(agent)("system", "text")
+    assert seen == [("claude-haiku-5-5", 300)]
+
+
+def test_no_test_reaches_a_real_model(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    related(agent)
+    with pytest.raises(AssertionError, match=r"dream\.runner_for"):
+        run(agent, now=LATER)

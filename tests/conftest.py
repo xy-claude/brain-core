@@ -37,13 +37,14 @@ def _no_pypi(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_real_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test reaches a real model through ``brain derive``: `claude` may be on PATH. A test
-    passes its own runner, or sets ``derive.runner_for`` itself."""
+    """No test reaches a real model through ``brain derive`` or ``brain dream``: `claude` may be
+    on PATH. A test passes its own runner, or sets ``runner_for`` of the module itself."""
+    for name in ("derive", "dream"):
 
-    def refuse(agent: object) -> None:
-        raise AssertionError("a test reached derive.runner_for: pass run= or patch it")
+        def refuse(agent: object, name: str = name) -> None:
+            raise AssertionError(f"a test reached {name}.runner_for: pass run= or patch it")
 
-    monkeypatch.setattr("brain_core.derive.runner_for", refuse)
+        monkeypatch.setattr(f"brain_core.{name}.runner_for", refuse)
 
 
 @pytest.fixture(autouse=True)

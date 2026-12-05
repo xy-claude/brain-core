@@ -26,7 +26,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from brain_core import derive, models, traits, update
+from brain_core import derive, dream, models, traits, update
 from brain_core.config import find_config
 from brain_core.session import _sections
 from brain_core.status import _frontmatter
@@ -74,6 +74,7 @@ def daily(agent: Agent, today: date | None = None, shadow: bool = False) -> dict
         _failed_episodes(vault, today),
         "" if shadow else _repairs(agent, vault, today),
         "" if shadow else _derive(agent, vault),
+        _dream(agent, vault),
         _correction_patterns(vault.root, today),
         _missions_watch(vault.root / "goals" / "mission_queue.md", today),
         _reinforce(vault.root / "decisions_log.md", today),
@@ -250,6 +251,27 @@ def _derive(agent: Agent, vault: VaultStore) -> str:
     out += notes
     if error:
         out += f"- The last derive run failed: {error}\n"
+    return out
+
+
+def _dream(agent: Agent, vault: VaultStore) -> str:
+    """The proposals the weekly dream left in the inbox, and its last failure."""
+    if agent.config.dream is None:
+        return ""
+    try:
+        n, error = dream.waiting(agent, vault), dream.last_error(agent)
+    except Exception as e:  # whatever reading it raises, the brief is written
+        n, error = 0, f"{type(e).__name__}: {e}"
+    if not n and not error:
+        return ""
+    out = "## Dream proposals to confirm\n\n"
+    if n:
+        out += (
+            f"- {n} proposal(s) from the weekly dream wait in {agent.config.session.inbox}: "
+            "confirm each as its line says, or delete it\n"
+        )
+    if error:
+        out += f"- The last dream failed: {error}\n"
     return out
 
 
@@ -715,7 +737,22 @@ def weekly(agent: Agent, today: date | None = None) -> dict[str, Any]:
         "reflection": reflect(agent, today),
         # a full rebuild once a week: small updates drift, a fresh read does not
         "models": models.refresh(agent, force=True, today=today) if agent.config.models else {},
+        "dream": _weekly_dream(agent),
     }
+
+
+def _weekly_dream(agent: Agent) -> dict[str, Any] | str:
+    """`brain dream` when brain.yaml has a `dream:` block. Whatever it raises, the weekly job
+    finishes and the next daily brief reports the failure."""
+    if agent.config.dream is None:
+        return "off"
+    try:
+        return dream.run(agent)
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"
+        with contextlib.suppress(Exception):
+            agent.log_event("dream_error", {"error": error})
+        return {"error": error}
 
 
 def consolidate(sdir: Path, today: date) -> dict[str, int]:

@@ -973,6 +973,43 @@ def derive_cmd(
         raise typer.Exit(code=1)
 
 
+@app.command("dream")
+def dream_cmd(
+    path: Annotated[
+        Path, typer.Option("--path", "-p", help="Agent directory or brain.yaml.")
+    ] = Path(),
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run", help="Print the lines it would stage; stage nothing, log nothing."
+        ),
+    ] = False,
+) -> None:
+    """A small model reads groups of related facts and patterns and stages, in the inbox,
+    retires, merges and new patterns, each naming the records it rests on. Nothing changes
+    until it is confirmed. Off until brain.yaml has a dream: block; `brain weekly` runs it."""
+    from brain_core import dream
+
+    with _open(path) as agent:
+        if agent.config.dream is None:
+            typer.echo("dream is off: add a dream: block to brain.yaml")
+            return
+        out = dream.run(agent, dry_run=dry_run)
+    if out["skipped"]:
+        typer.echo(f"skipped: {out['skipped']}")
+        return
+    for line in out["lines"]:
+        typer.echo(line)
+    d = out["dropped"]
+    typer.echo(
+        f"dreamed: {out['groups']} group(s), {out['staged']} staged, dropped {d['invalid']} "
+        f"invalid, {d['known']} known, {d['secret']} secret"
+    )
+    if out["error"]:
+        typer.echo(f"dream failed: {out['error']}", err=True)
+        raise typer.Exit(code=1)
+
+
 @app.command("desktop")
 def desktop_cmd(
     path: Annotated[

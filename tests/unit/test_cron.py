@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from brain_core import Agent, cron, derive
+from brain_core import Agent, cron, derive, dream
 from brain_core.cli.init import init_agent
 from brain_core.stores.hindsight import HindsightStore
 
@@ -644,3 +644,89 @@ def test_daily_writes_the_brief_whatever_derive_raises(
         out = cron.daily(agent, TODAY)
     brief = Path(out["brief"]).read_text(encoding="utf-8")
     assert "- The last derive run failed: RuntimeError: bug\n" in brief
+
+
+# ── brain dream in brain weekly and brain daily ───────────────────────────────
+
+
+def _dream_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: Any) -> Agent:
+    from tests.unit.test_dream import make, related
+
+    agent = make(tmp_path)
+    related(agent)
+    monkeypatch.setattr(dream, "runner_for", lambda agent: fake)
+    return agent
+
+
+def test_weekly_reports_dream_off_without_a_block(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    with agent:
+        assert cron.weekly(agent, TODAY)["dream"] == "off"
+
+
+def test_weekly_runs_the_dream(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_dream import PATTERN, Fake
+
+    agent = _dream_agent(tmp_path, monkeypatch, Fake(PATTERN))
+    with agent:
+        assert cron.weekly(agent, TODAY)["dream"]["staged"] == 1
+
+
+def test_weekly_finishes_whatever_dream_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_dream import Fake
+
+    def broken(agent: Agent) -> dict[str, Any]:
+        raise RuntimeError("bug")
+
+    agent = _dream_agent(tmp_path, monkeypatch, Fake())
+    monkeypatch.setattr(dream, "run", broken)
+    with agent:
+        out = cron.weekly(agent, TODAY)
+        assert out["dream"] == {"error": "RuntimeError: bug"} and "archived" in out
+        assert dream.last_error(agent) == "RuntimeError: bug"  # the daily brief reports it
+
+
+def test_daily_lists_waiting_dream_proposals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_dream import PATTERN, Fake
+
+    agent = _dream_agent(tmp_path, monkeypatch, Fake(PATTERN))
+    with agent:
+        cron.weekly(agent, TODAY)
+        out = cron.daily(agent, TODAY)
+    brief = Path(out["brief"]).read_text(encoding="utf-8")
+    assert (
+        "## Dream proposals to confirm\n\n- 1 proposal(s) from the weekly dream wait in "
+        "inbox_staged.md: confirm each as its line says, or delete it\n"
+    ) in brief
+
+
+def test_daily_reports_a_failed_dream(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_dream import Fake
+
+    agent = _dream_agent(tmp_path, monkeypatch, Fake(error="boom"))
+    with agent:
+        cron.weekly(agent, TODAY)
+        out = cron.daily(agent, TODAY)
+    brief = Path(out["brief"]).read_text(encoding="utf-8")
+    assert "## Dream proposals to confirm\n\n- The last dream failed: boom\n" in brief
+
+
+def test_daily_writes_the_brief_whatever_reading_the_dream_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_dream import Fake
+
+    def broken(*args: Any) -> int:
+        raise OSError("inbox unreadable")
+
+    agent = _dream_agent(tmp_path, monkeypatch, Fake())
+    monkeypatch.setattr(dream, "waiting", broken)
+    with agent:
+        out = cron.daily(agent, TODAY)
+    brief = Path(out["brief"]).read_text(encoding="utf-8")
+    assert brief.startswith("# Daily Brief — 2026-11-02")
+    assert "- The last dream failed: OSError: inbox unreadable\n" in brief

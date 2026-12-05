@@ -148,6 +148,25 @@ derive:
 
 Each proposal carries a quote that must appear word for word in what the model read, from the speaker it names; an item without one is dropped, so the model cannot invent what was said. A page pasted into a session is part of what was said, though, and can be quoted: that is why nothing is saved until you or the agent confirm the line with `brain_remember`. A deleted line does not come back. What leaves the machine: the user and assistant prose of this project's past sessions, masked for secrets as the transcript index is, goes to Anthropic through the runner the block names. Tool calls and their output are not sent. `brain derive --dry-run` prints what a run would stage.
 
+## Dream
+
+Memory also needs tidying: a fact a newer one replaced still sits in the vault, two lines say the same thing, a habit shows across several lines that none of them states. Add a `dream:` block to `brain.yaml` and `brain weekly` has a small model read groups of related facts and patterns and stage three kinds of proposal in the inbox:
+
+```yaml
+dream:
+  runner: claude        # your own Claude Code login; or api, with an Anthropic API key (the default)
+  # model: claude-haiku-5-5
+  # calls: 4            # groups sent per run, at most
+  # min_new: 20         # new records since the last dream before a run calls the model
+```
+
+```
+- dream proposal (2026-12-06): retire 3f2a9c0e1b7d4a55 "The deploy window is Friday afternoon" (2026-11-01), replaced by 8c1e4b2a9f0d3e77 "The deploy window is Thursday afternoon" (2026-12-01). Confirm with brain retire 3f2a9c0e1b7d4a55 --reason "replaced by 8c1e4b2a9f0d3e77", or delete this line
+- dream proposal (2026-12-06): [pattern] Moves the deploy window often. (parents: 3f2a9c0e1b7d4a55, 8c1e4b2a9f0d3e77). Confirm with brain_remember(kind='pattern', source='dream: parents 3f2a9c0e1b7d4a55, 8c1e4b2a9f0d3e77'), or delete this line
+```
+
+Lines are grouped by their nearest stored vectors, or by shared words when the brain has no vectors. Every proposal names the record ids it rests on (its parents), and one that cites a line outside its group, calls the older line the replacement or repeats a pattern already held is dropped. A merge is the third kind: one sentence for lines that say the same thing. Nothing changes in memory until you or the agent confirm a line as it says, and a deleted line does not come back. A run waits until `min_new` records were written since the last one; a failed run is tried again the next week, and `brain daily` lists the proposals waiting and a failed run. What leaves the machine: the text of the grouped facts and patterns (up to 30 lines a group, `calls` groups a run) goes to Anthropic through the runner the block names. `brain dream --dry-run` prints what a run would stage.
+
 ## The five tools
 
 | Tool | One call does |

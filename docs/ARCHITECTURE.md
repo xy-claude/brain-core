@@ -43,6 +43,7 @@ flowchart LR
 ```
 
 - `brain derive` (opt-in with a `derive:` block; `brain daily` runs it): a small model reads the speech of past sessions from a cursor per transcript and stages quoted proposals under `## Derived proposals` in the inbox. It writes only the inbox and its own events; a proposal becomes memory when `brain_remember` confirms it.
+- `brain dream` (opt-in with a `dream:` block; `brain weekly` runs it): a small model reads groups of related live facts and patterns and stages retires, merges and new patterns under `## Dream proposals` in the inbox, each naming the record ids it rests on. It writes only the inbox and its own events, and holds the machine lock `brain derive` holds; a proposal is applied when `brain retire` or `brain_remember` confirms it.
 
 ## Writing a memory
 
