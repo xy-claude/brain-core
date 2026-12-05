@@ -1170,6 +1170,7 @@ def purge_cmd(
             raise typer.Exit(code=1) from e
     typer.echo(f"{out['kind']} {out['id']} in {out['file']}")
     typer.echo("  found: " + ", ".join(f"{k} {v}" for k, v in out["found"].items()))
+    typer.echo(f"  page:  {out['page']}")
     if not apply:
         typer.echo(f"  {out['note']}")
         return

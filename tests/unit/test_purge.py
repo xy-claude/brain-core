@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from brain_core import Agent
@@ -93,7 +94,50 @@ def test_purge_takes_only_its_own_line_and_names_a_line_that_quotes_it(tmp_path:
 
 
 def test_valid_always_takes_no_until(tmp_path: Path) -> None:
-    import pytest
-
     with _agent(tmp_path) as agent, pytest.raises(ValueError, match="always takes no until"):
         agent.brain_remember("The VPN gateway is vpn1", "fact", valid="always", until="2026-06-01")
+
+
+def _paged(tmp_path: Path) -> tuple[Agent, str, Path]:
+    """An agent holding the plant, with its memory page written."""
+    from brain_core.graph_view import write_memory_page
+
+    agent = _agent(tmp_path)
+    agent.brain_remember(PLANT.capitalize(), "fact")
+    agent.brain_remember("The north depot opens at eight", "fact")
+    rid = agent.brain_recall("courier code north depot", fmt="detailed")["results"][0]["id"]
+    page, _graph = write_memory_page(agent)
+    assert "zebra-quartz-7731" in page.read_text(), "the page holds the plant before"
+    return agent, rid, page
+
+
+def test_purge_rewrites_page(tmp_path: Path) -> None:
+    agent, rid, page = _paged(tmp_path)
+    with agent:
+        out = purge(agent, rid, apply=True)
+    assert out["page"] == f"rewritten: {page}"
+    text = page.read_text()
+    assert "zebra-quartz-7731" not in text and "The north depot opens at eight" in text
+
+
+def test_purge_dry_run_names_page(tmp_path: Path) -> None:
+    agent, rid, page = _paged(tmp_path)
+    agent.close()
+    before = page.read_bytes()
+    out = runner.invoke(app, ["purge", rid[:12], "--path", str(tmp_path)])
+    assert out.exit_code == 0 and "dry run" in out.output
+    assert str(page) in out.output
+    assert page.read_bytes() == before
+
+
+def test_purge_page_failure_keeps_purge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(_agent: Agent) -> None:
+        raise RuntimeError("boom")
+
+    agent, rid, _page = _paged(tmp_path)
+    monkeypatch.setattr("brain_core.graph_view.write_memory_page", boom)
+    with agent:
+        out = purge(agent, rid, apply=True)
+    assert out["page"] == "failed: RuntimeError: boom"
+    assert not any(out["left"].values()), out["left"]
+    assert "zebra-quartz-7731" not in (tmp_path / "vault" / "facts.md").read_text()

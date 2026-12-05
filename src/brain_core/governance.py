@@ -13,6 +13,7 @@ the databases, and only then edits the vault, so a run that fails part-way can b
 records that quote the text (a banner's "(was: ...)", a session note) are named, never deleted: they
 are records of their own. So are the backups that still hold it, and a Hindsight store, which
 brain-core cannot reach into. Claude Code's own transcript files are not brain-core's to edit.
+The memory page (memory-graph.html), when there is one, is written again without the record.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from brain_core import graph_view
 from brain_core.backup import backup_db, private_file, stamp
 from brain_core.stores.base import Kind, normalize
 from brain_core.stores.hindsight import HindsightStore
@@ -67,6 +69,7 @@ def purge(agent: Agent, rid: str, apply: bool = False) -> dict[str, Any]:
     if not apply:
         out["note"] = "dry run: nothing was changed. Run again with --apply to purge."
         out["quoted_by"] = _quoting(agent, vault, rid, needle)
+        out["page"] = _page(agent, apply)
         return out
     taken = stamp()
     keep = agent.data_dir / "backups" / f"purge-{taken}"
@@ -101,11 +104,27 @@ def purge(agent: Agent, rid: str, apply: bool = False) -> dict[str, Any]:
     vault.read(r.kind, "sync", 1)  # the index drops the row the file no longer holds
     _sweep(agent.data_dir / "brain.db", needle, rid, brain=True)  # and anything the sync saw
     agent.log_event("record_purged", {"id": rid[:16], "kind": r.kind})  # no text
+    out["page"] = _page(agent, apply)  # after the sync and the last sweep: built without it
     out["backup"] = str(keep)
     out["left"] = _count(agent, vault, r.kind, path, rid, needle)
     out["quoted_by"] = _quoting(agent, vault, rid, needle)
     out["still_holding"] = _holders(agent, needle, keep)
     return out
+
+
+def _page(agent: Agent, apply: bool) -> str:
+    """The memory page holds the record's text as a star's label: rewritten, or why not. A page
+    that fails to build leaves the purge standing."""
+    page = graph_view.page_path(agent)
+    if not page.is_file():
+        return "absent"
+    if not apply:
+        return f"holds the text; --apply writes it again: {page}"
+    try:
+        graph_view.write_memory_page(agent)
+    except Exception as e:
+        return f"failed: {type(e).__name__}: {e}"
+    return f"rewritten: {page}"
 
 
 def _db(path: Path) -> sqlite3.Connection:

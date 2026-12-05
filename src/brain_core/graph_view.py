@@ -258,10 +258,14 @@ def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
     vault = next((s for s in agent.stores if isinstance(s, VaultStore)), None)
     retired = vault.retired() if vault is not None else set()
     graph = build_memory_graph(agent.db, vectors=vectors, retired=retired)
-    folder = agent.config_path.parent if agent.config_path else agent.data_dir
-    path = folder / "memory-graph.html"
+    path = page_path(agent)
     path.write_text(render_memory_page(graph, f"{agent.name} memory"), encoding="utf-8")
     return path, graph
+
+
+def page_path(agent: Agent) -> Path:
+    """Where ``write_memory_page`` writes the page."""
+    return (agent.config_path.parent if agent.config_path else agent.data_dir) / "memory-graph.html"
 
 
 def summary_line(path: Path, graph: MemoryGraph) -> str:
