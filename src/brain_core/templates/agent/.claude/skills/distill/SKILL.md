@@ -15,17 +15,17 @@ description: Knowledge pipeline (LLM-Wiki). Capture a URL, file, or pasted text 
 
 ### Step 1 — Capture (tool)
 
-`brain_distill(source=<url|path>)` or `brain_distill(source="<name>", text="…")`. It writes `vault/raw/YYYY-MM-DD-<slug>.md` with frontmatter (source, title, author, published, sha256, words, `compiled_into: []`). `status: exists` → already captured, stop unless `--refresh`. A `note` about a thin capture → open the page in the browser, copy the text, call again with `text=`.
+`brain_distill(source=<url|path>)` or `brain_distill(source="<name>", text="…")`. It writes `brain/vault/raw/YYYY-MM-DD-<slug>.md` with frontmatter (source, title, author, published, sha256, words, `compiled_into: []`). `status: exists` → already captured, stop unless `--refresh`. A `note` about a thin capture → open the page in the browser, copy the text, call again with `text=`.
 
 ### Step 2 — Locate the topic
 
-Read `vault/knowledge/_index.md`; `brain_recall("<title> <main concepts>")` for prior discussion. One page per topic, never per source. Merge into an existing page when the topic exists.
+Read `brain/vault/knowledge/_index.md`; `brain_recall("<title> <main concepts>")` for prior discussion. One page per topic, never per source. Merge into an existing page when the topic exists.
 
 ### Step 3 — Compile (you are the compiler)
 
 Read the whole raw file. Tell $user the 3–5 takeaways and which page changes; silence or ok → write.
 
-Page `vault/knowledge/<slug>.md`: frontmatter (`type: knowledge`, `owner`, `domain`, `status`, `updated`, `last_validated`, `sources: [raw/…]`), then `# Topic`, `## Core Concepts`, `## Practical Rules`, `## Common Mistakes`, `## Decision Framework`, `## Contradictions & Open Questions`, `## Brain Impact`, `## Sources`. Date every perishable claim `(as of YYYY-MM, source)`. No claim without a raw source. Then set `compiled_into:` in the raw file's frontmatter (the only edit a raw file ever gets).
+Page `brain/vault/knowledge/<slug>.md`: frontmatter (`type: knowledge`, `owner`, `domain`, `status`, `updated`, `last_validated`, `sources: [raw/…]`), then `# Topic`, `## Core Concepts`, `## Practical Rules`, `## Common Mistakes`, `## Decision Framework`, `## Contradictions & Open Questions`, `## Brain Impact`, `## Sources`. Date every perishable claim `(as of YYYY-MM, source)`. No claim without a raw source. Then set `compiled_into:` in the raw file's frontmatter (the only edit a raw file ever gets).
 
 ### Step 4 — Index and log
 
@@ -43,7 +43,7 @@ Does this change a rule, skill, hook, script, or tool? Rules gap or technology g
 
 ```
 Distilled: <title> (<source>)
-Raw: vault/raw/<file> (<n> words)
+Raw: brain/vault/raw/<file> (<n> words)
 Pages: <created|merged> <page>
 Facts: <n> · Relations: <n>
 Brain impact: <ADOPT what | PROPOSE what (cost) | NO-OP>

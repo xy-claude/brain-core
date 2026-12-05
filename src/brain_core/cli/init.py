@@ -20,7 +20,14 @@ import typer
 
 PACK = Path(__file__).resolve().parent.parent / "templates" / "agent"
 _TEXT = {".md", ".yaml", ".yml", ".json", ".txt"}
-_CORE = ("brain.yaml", "CLAUDE.md", ".mcp.json")  # presence of these means "already an agent"
+# presence of these means "already an agent"
+_CORE = ("brain/brain.yaml", "brain.yaml", "CLAUDE.md", ".mcp.json")
+# the memory part of the pack goes in <target>/brain/, the Claude Code part in <target>/
+_MEMORY = {"brain.yaml", "traits.yaml", "data", "vault", "_gitignore"}
+
+
+def _place(rel: Path) -> Path:
+    return Path("brain") / rel if rel.parts[0] in _MEMORY else rel
 
 
 def init_agent(
@@ -60,7 +67,8 @@ def init_agent(
     for src in sorted(p for p in PACK.rglob("*") if p.is_file()):
         rel = src.relative_to(PACK)
         # stored as _gitignore so the pack's own ignore rules do not apply inside this repo
-        dest = target / (rel.with_name(".gitignore") if rel.name == "_gitignore" else rel)
+        dest = target / _place(rel)
+        dest = dest.with_name(".gitignore") if rel.name == "_gitignore" else dest
         if rel.parts[0] == "vault" and dest.exists():
             continue  # --force refreshes rules and skills, never the user's memory
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -76,7 +84,7 @@ def init_agent(
     if (
         lite
     ):  # vault + SQLite only; the Hindsight block stays in the file, commented, for the upgrade
-        y = target / "brain.yaml"
+        y = target / "brain" / "brain.yaml"
         text = y.read_text(encoding="utf-8")
         text = re.sub(
             r"^(  hindsight:.*\n(?:    .*\n)+)",
@@ -108,16 +116,17 @@ def init_agent(
         mcp.write_text(json.dumps(servers, indent=2) + "\n", encoding="utf-8")
     if profile is not None:
         for src in sorted(p for p in profile.rglob("*") if p.is_file()):
-            dest = target / src.relative_to(profile)
+            dest = target / _place(src.relative_to(profile))
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dest)
             written.append(dest)
 
     typer.echo(f"Agent '{name}' written to {target}: {len(written)} files")
     typer.echo(
-        "  memory: vault/ · data/brain.db (lite, no Hindsight; `brain hindsight install` later)"
+        "  memory: brain/vault/ · brain/data/brain.db (lite, no Hindsight; "
+        "`brain hindsight install` later)"
         if lite
-        else f"  memory: vault/ · data/brain.db · Hindsight bank {subs['bank']}"
+        else f"  memory: brain/vault/ · brain/data/brain.db · Hindsight bank {subs['bank']}"
     )
     typer.echo("  next: `brain doctor` here, then open Claude Code in this folder")
     return written

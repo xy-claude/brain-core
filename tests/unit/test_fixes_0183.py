@@ -88,7 +88,7 @@ def test_no_capture_queue_without_an_outside_store(tmp_path: Path) -> None:
         "type": "user", "uuid": "u1", "sessionId": "s1", "timestamp": "2026-11-03T05:00:00Z",
         "message": {"role": "user", "content": "please remember the deadline is 2026-12-01"},
     }) + "\n")  # fmt: skip
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         out = capture(agent, t, "s1")
     assert out["written"] == 1
-    assert not (tmp_path / "data" / "hindsight_queue.jsonl").exists()
+    assert not (tmp_path / "brain" / "data" / "hindsight_queue.jsonl").exists()

@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from brain_core import __version__
+from brain_core.agent import Agent
 from brain_core.cli.main import app
 
 runner = CliRunner()
@@ -30,17 +31,68 @@ def test_init_scaffolds_agent(tmp_path: Path) -> None:
     result = runner.invoke(app, ["init", "test-bot", "--path", str(tmp_path)])
     assert result.exit_code == 0, result.stdout
 
-    assert (tmp_path / "brain.yaml").exists()
+    assert (tmp_path / "brain" / "brain.yaml").exists()
     assert (tmp_path / "CLAUDE.md").exists()
     assert (tmp_path / ".mcp.json").exists()
-    assert (tmp_path / ".gitignore").exists()
-    assert (tmp_path / "data").is_dir()
+    assert (tmp_path / "brain" / ".gitignore").exists()
+    assert (tmp_path / "brain" / "data").is_dir()
 
-    yaml_body = (tmp_path / "brain.yaml").read_text()
+    yaml_body = (tmp_path / "brain" / "brain.yaml").read_text()
     assert "name: test-bot" in yaml_body
 
     md_body = (tmp_path / "CLAUDE.md").read_text()
     assert md_body.startswith("# test-bot")
+
+
+def test_init_writes_brain_folder(tmp_path: Path) -> None:
+    assert runner.invoke(app, ["init", "bot", "--path", str(tmp_path)]).exit_code == 0
+    brain = tmp_path / "brain"
+    for f in ("brain.yaml", "traits.yaml", ".gitignore", "data/.gitkeep", "vault/facts.md"):
+        assert (brain / f).is_file(), f
+    for f in ("CLAUDE.md", ".mcp.json", ".claude/settings.json", ".claude/rules/04-memory.md"):
+        assert (tmp_path / f).is_file(), f
+    for f in ("brain.yaml", "traits.yaml", ".gitignore", "data", "vault"):
+        assert not (tmp_path / f).exists(), f
+    ignored = (brain / ".gitignore").read_text().splitlines()
+    assert "data/" in ignored and "memory-graph.html" in ignored
+
+
+def test_init_agent_resolves(tmp_path: Path) -> None:
+    from brain_core.status import _context
+
+    assert runner.invoke(app, ["init", "bot", "--path", str(tmp_path), "--lite"]).exit_code == 0
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
+        assert agent.data_dir == (tmp_path / "brain" / "data").resolve()
+        assert (
+            agent.resolve(agent.config.stores.vault or "")
+            == (tmp_path / "brain" / "vault").resolve()
+        )
+        files = _context(agent)["files"]
+    assert "../CLAUDE.md" in files
+    assert sorted(f for f in files if f.startswith("../.claude/rules/")) == [
+        f"../.claude/rules/0{i}-{n}.md"
+        for i, n in enumerate(("identity", "doctrine", "authority", "memory", "system"), 1)
+    ]
+
+
+def test_init_profile_memory_files_go_in_the_brain_folder(tmp_path: Path) -> None:
+    prof = tmp_path / "profile"
+    (prof / "vault").mkdir(parents=True)
+    (prof / "vault" / "user_profile.md").write_text("# mine\n")
+    out = tmp_path / "agent"
+    r = runner.invoke(app, ["init", "bot", "--path", str(out), "--profile", str(prof)])
+    assert r.exit_code == 0, r.output
+    assert (out / "brain" / "vault" / "user_profile.md").read_text() == "# mine\n"
+    assert not (out / "vault").exists()
+
+
+def test_init_refuses_existing_brain_folder(tmp_path: Path) -> None:
+    (tmp_path / "brain").mkdir()
+    (tmp_path / "brain" / "brain.yaml").write_text("name: kept\n")
+    r = runner.invoke(app, ["init", "two", "--path", str(tmp_path)])
+    assert r.exit_code == 1
+    assert (tmp_path / "brain" / "brain.yaml").read_text() == "name: kept\n"
+    assert not (tmp_path / "CLAUDE.md").exists()
 
 
 def test_init_refuses_to_overwrite_without_force(tmp_path: Path) -> None:
@@ -56,11 +108,11 @@ def test_init_refuses_to_overwrite_without_force(tmp_path: Path) -> None:
 
 def test_init_force_overwrites_rules_but_keeps_the_vault(tmp_path: Path) -> None:
     runner.invoke(app, ["init", "one", "--path", str(tmp_path)])
-    facts = tmp_path / "vault" / "facts.md"
+    facts = tmp_path / "brain" / "vault" / "facts.md"
     facts.write_text(facts.read_text() + "\n- the one fact that must survive (2026-11-02)\n")
     result = runner.invoke(app, ["init", "two", "--path", str(tmp_path), "--force"])
     assert result.exit_code == 0
-    assert "name: two" in (tmp_path / "brain.yaml").read_text()
+    assert "name: two" in (tmp_path / "brain" / "brain.yaml").read_text()
     assert "the one fact that must survive" in facts.read_text()
 
 
@@ -107,7 +159,7 @@ def test_doctor_counts_and_remasks_what_the_index_stored_before_the_mask_knew_it
 
     out = tmp_path / "agent"
     runner.invoke(app, ["init", "Atlas", "--path", str(out), "--lite"])
-    yaml = out / "brain.yaml"
+    yaml = out / "brain" / "brain.yaml"
     yaml.write_text(
         yaml.read_text().replace("transcripts: ~/.claude/projects", f"transcripts: {tmp_path}/p")
     )
@@ -194,7 +246,7 @@ def test_a_second_remask_finds_nothing_to_change(tmp_path: Path) -> None:
 
     runner.invoke(app, ["init", "Atlas", "--path", str(tmp_path), "--lite"])
     said = ["ran pwd: `/Users/alice/Projects/app` in the repo", *masked_twice_inputs()]
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         for n, text in enumerate(said):
             agent.db.execute(
                 "INSERT INTO transcripts (id, session, ts, role, text) VALUES (?, ?, ?, ?, ?)",
@@ -205,7 +257,7 @@ def test_a_second_remask_finds_nothing_to_change(tmp_path: Path) -> None:
     for _ in range(2):
         again = runner.invoke(app, ["doctor", str(tmp_path), "--remask"])
         assert again.exit_code == 0 and "  remasked   0 transcript index row(s)" in again.stdout
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         kept = agent.db.fetchone("SELECT text FROM transcripts WHERE id = 'u0:0'")
         assert kept is not None and kept["text"] == said[0], "a path is not a password"
 
@@ -246,10 +298,12 @@ def test_init_writes_the_whole_pack_with_user_and_profile(tmp_path: Path) -> Non
     hook = out / ".claude" / "hooks" / "block-dangerous-bash.sh"
     assert sys.platform == "win32" or hook.stat().st_mode & 0o111, "hook must be executable"
     assert "$CMD" in hook.read_text(), "shell variables untouched by substitution"
-    assert "bank: atlas-brain" in (out / "brain.yaml").read_text()
+    assert "bank: atlas-brain" in (out / "brain" / "brain.yaml").read_text()
     md = (out / "CLAUDE.md").read_text()
     assert md.startswith("# Atlas") and "Ada's operating intelligence" in md and "$" not in md
-    assert "Address the user as **Ada**" in (out / "vault" / "user_profile.md").read_text()
+    assert (
+        "Address the user as **Ada**" in (out / "brain" / "vault" / "user_profile.md").read_text()
+    )
     assert "atlas-brain" in (out / ".mcp.json").read_text()
     for f in (
         "executive_state.md",
@@ -258,8 +312,8 @@ def test_init_writes_the_whole_pack_with_user_and_profile(tmp_path: Path) -> Non
         "decisions_log.md",
         "knowledge/_index.md",
     ):
-        assert (out / "vault" / f).exists(), f
-    assert (out / "data" / ".gitkeep").exists()
+        assert (out / "brain" / "vault" / f).exists(), f
+    assert (out / "brain" / "data" / ".gitkeep").exists()
 
 
 # ── daily / weekly / cron / serve / hindsight wiring ─────────────────────────
@@ -267,7 +321,7 @@ def test_init_writes_the_whole_pack_with_user_and_profile(tmp_path: Path) -> Non
 
 def test_init_rejects_a_name_that_is_not_a_safe_identifier(tmp_path: Path) -> None:
     result = runner.invoke(app, ["init", "a/b", "--path", str(tmp_path)])
-    assert result.exit_code == 1 and not (tmp_path / "brain.yaml").exists()
+    assert result.exit_code == 1 and not (tmp_path / "brain" / "brain.yaml").exists()
 
 
 def test_daily_and_weekly_print_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -304,7 +358,7 @@ def test_serve_needs_a_config_then_runs_the_server(
     seen: list[Path] = []
     monkeypatch.setattr("brain_core.mcp.server.run_server", lambda p: seen.append(p))
     assert runner.invoke(app, ["serve", str(tmp_path)]).exit_code == 0
-    assert seen == [tmp_path / "brain.yaml"]
+    assert seen == [tmp_path / "brain" / "brain.yaml"]
 
 
 def test_hindsight_command_reports_and_fails_on_unhealthy(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -329,7 +383,7 @@ def test_recall_prints_hits_and_the_failure_hook_adds_context(tmp_path: Path) ->
 
     out = tmp_path / "agent"
     assert runner.invoke(app, ["init", "Atlas", "--path", str(out)]).exit_code == 0
-    yaml = out / "brain.yaml"
+    yaml = out / "brain" / "brain.yaml"
     yaml.write_text(
         yaml.read_text().replace("transcripts: ~/.claude/projects", f"transcripts: {tmp_path}/p")
     )
@@ -369,7 +423,7 @@ def test_recall_prints_hits_and_the_failure_hook_adds_context(tmp_path: Path) ->
 
 def test_index_loads_vault_facts_into_sqlite_with_their_date(tmp_path: Path) -> None:
     runner.invoke(app, ["init", "bot", "--path", str(tmp_path)])
-    facts = tmp_path / "vault" / "facts.md"
+    facts = tmp_path / "brain" / "vault" / "facts.md"
     facts.write_text(facts.read_text() + "\n- an old fact from the vault (2026-04-01)\n")
 
     result = runner.invoke(app, ["index", str(tmp_path)])
@@ -378,7 +432,7 @@ def test_index_loads_vault_facts_into_sqlite_with_their_date(tmp_path: Path) -> 
 
     from brain_core.agent import Agent
 
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         row = agent.db.fetchone("SELECT created_at FROM facts WHERE content LIKE 'an old fact%'")
         assert row is not None and row["created_at"].startswith("2026-04-01")
         hit = agent.brain_recall("old fact from the vault", scope="sqlite")["results"][0]
@@ -396,10 +450,10 @@ def test_init_lite_has_no_hindsight_and_still_runs(tmp_path: Path) -> None:
 
     r = runner.invoke(app, ["init", "lite-bot", "--path", str(tmp_path), "--lite"])
     assert r.exit_code == 0 and "lite" in r.stdout
-    yaml_body = (tmp_path / "brain.yaml").read_text()
+    yaml_body = (tmp_path / "brain" / "brain.yaml").read_text()
     assert "\n  hindsight:" not in yaml_body and "  # hindsight:" in yaml_body
     assert "mental_models: []" in yaml_body
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         assert "hindsight" not in {s.name for s in agent.stores}
         agent.brain_remember("lite agents remember too", "fact")
         assert agent.brain_recall("lite remember")["results"][0]["text"].startswith("lite agents")
@@ -417,7 +471,9 @@ def test_brief_hook_injects_and_logs(tmp_path: Path) -> None:
     from brain_core.agent import Agent
 
     runner.invoke(app, ["init", "bot", "--path", str(tmp_path), "--lite"])
-    (tmp_path / "vault" / "daily_brief.md").write_text("# Daily Brief — 2026-11-03\n\n- x\n")
+    (tmp_path / "brain" / "vault" / "daily_brief.md").write_text(
+        "# Daily Brief — 2026-11-03\n\n- x\n"
+    )
     r = runner.invoke(
         app, ["brief", "--hook", "--path", str(tmp_path)], input=json.dumps({"session_id": "c1"})
     )
@@ -425,7 +481,7 @@ def test_brief_hook_injects_and_logs(tmp_path: Path) -> None:
     out = json.loads(r.stdout)["hookSpecificOutput"]
     assert out["hookEventName"] == "SessionStart"
     assert "Daily Brief — 2026-11-03" in out["additionalContext"]
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         assert agent.recent_events(event_type="brief_injected")[0].payload["session_id"] == "c1"
         assert agent.brain_session("start", "s1")["brief"].startswith("injected at SessionStart")
     plain = runner.invoke(app, ["brief", "--path", str(tmp_path)])
@@ -436,7 +492,7 @@ def test_brief_hook_caps_what_it_injects(tmp_path: Path) -> None:
     import json
 
     runner.invoke(app, ["init", "bot", "--path", str(tmp_path), "--lite"])
-    brief = tmp_path / "vault" / "daily_brief.md"
+    brief = tmp_path / "brain" / "vault" / "daily_brief.md"
     brief.write_text("# Daily Brief — 2026-11-03\n\n" + "- a long line of the brief\n" * 2000)
     r = runner.invoke(app, ["brief", "--hook", "--path", str(tmp_path)], input="{}")
     ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
@@ -458,7 +514,7 @@ def test_doctor_names_a_backup_that_holds_text_the_mask_would_hide(
 
     out = tmp_path / "agent"
     runner.invoke(app, ["init", "Atlas", "--path", str(out), "--lite"])
-    yaml = out / "brain.yaml"
+    yaml = out / "brain" / "brain.yaml"
     yaml.write_text(
         yaml.read_text().replace("transcripts: ~/.claude/projects", f"transcripts: {tmp_path}/p")
     )

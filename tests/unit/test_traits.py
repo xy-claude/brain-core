@@ -14,7 +14,7 @@ TODAY = date(2026, 11, 2)
 
 def make(tmp_path: Path) -> tuple[Agent, Path]:
     init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
-    vault = tmp_path / "atlas" / "vault"
+    vault = tmp_path / "atlas" / "brain" / "vault"
     (vault / "corrections.md").write_text(
         "---\ntype: log\n---\n# Corrections\n\n## Corrections\n\n"
         "### [2026-10-01] Claimed done without output\n- **Error:** e\n- **Correction:** c\n"
@@ -54,7 +54,7 @@ def make(tmp_path: Path) -> tuple[Agent, Path]:
     (vault / "procedures" / "old.md").write_text(
         "---\nstatus: active\nlast_validated: 2026-08-01\n---\n# Old\n"
     )
-    agent = Agent.from_config(tmp_path / "atlas" / "brain.yaml")
+    agent = Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml")
     agent.stores[:] = [s for s in agent.stores if s.name != "hindsight"]
     return agent, vault
 

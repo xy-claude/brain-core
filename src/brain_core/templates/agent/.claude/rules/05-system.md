@@ -19,7 +19,7 @@
 
 ## Procedures
 
-`vault/procedures/<name>.md`: Purpose, Steps, Routing, Known Exceptions; frontmatter `status`, `last_validated`, `rigidity` (guide or strict). Match task → procedure → apply as a guide. Draft one after any workflow that took five or more tool calls, an error recovery, or a correction; $user approves drafts at session end.
+`brain/vault/procedures/<name>.md`: Purpose, Steps, Routing, Known Exceptions; frontmatter `status`, `last_validated`, `rigidity` (guide or strict). Match task → procedure → apply as a guide. Draft one after any workflow that took five or more tool calls, an error recovery, or a correction; $user approves drafts at session end.
 
 ## Scores
 

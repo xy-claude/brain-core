@@ -101,7 +101,7 @@ def test_at_most_two_best_first() -> None:
 
 def test_hook_injects_once_per_session_and_logs(tmp_path: Path) -> None:
     runner.invoke(app, ["init", "bot", "--path", str(tmp_path), "--lite"])
-    source = tmp_path / "vault" / "corrections.md"
+    source = tmp_path / "brain" / "vault" / "corrections.md"
 
     def hook(prompt: str, sid: str = "c1") -> str:
         r = runner.invoke(
@@ -123,7 +123,7 @@ def test_hook_injects_once_per_session_and_logs(tmp_path: Path) -> None:
     assert hook(ask) == ""  # the same session is not told twice
     assert hook("what is the weather like today?") == ""
     assert "Called the PDF export" in hook(ask, sid="c2")  # another session is
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         logged = agent.recent_events(event_type="lessons_injected")
         assert len(logged) == 2
         assert logged[0].payload["titles"] == ["Called the PDF export done without opening it"]

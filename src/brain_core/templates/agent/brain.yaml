@@ -7,7 +7,7 @@ stores:
     url: http://127.0.0.1:8888
     bank: $bank
   transcripts: ~/.claude/projects       # Claude Code session files of this folder, indexed read-only
-  # transcripts_cwd: /path/claude/runs/in # only when brain.yaml is not in that folder; a list for several
+  # transcripts_cwd: /path/claude/runs/in # only when Claude Code runs outside this project; a list for several
   # the entity graph is a table in data/brain.db; `graph:` only names a legacy Kuzu
   # graph for a one-time `brain graph import`
   # graph: {script: /path/to/entity_graph.py, python: python3}
@@ -18,7 +18,7 @@ session:
   mental_models: [active-priorities]  # Hindsight mental models read at session start
   marker: ./data/last_close.txt       # clean-close marker; missing after a start = recovery
   queue: ./data/hindsight_queue.jsonl # hook captures wait here; brain_session('end') drains them
-  # peers: [../*/last_standalone_session.md]  # other agents' sync files, read at session start
+  # peers: [../../*/brain/vault/last_standalone_session.md]  # other agents' sync files, read at session start
 
 # Mental models: briefings the agent reads at session start, written from its own records by an
 # LLM and kept as cited markdown in vault/models/. Off until this block exists. `brain models`
@@ -30,7 +30,7 @@ session:
 #   # items: [{name: working-style, question: "How does the user like to work?", kinds: [correction]}]
 
 status:
-  context_files: [CLAUDE.md, .claude/rules/*.md]   # what counts as always-loaded context
+  context_files: [../CLAUDE.md, ../.claude/rules/*.md]   # what counts as always-loaded context
 
 cron:                                 # `brain cron install`: launchd on macOS, user crontab on Linux
   daily: "06:07"                      # brain daily: daily brief, health line, Hindsight backup

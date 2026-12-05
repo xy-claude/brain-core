@@ -20,7 +20,7 @@ NEWER = "99.0.0"
 
 def agent_at(tmp_path: Path) -> Agent:
     init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
-    return Agent.from_config(tmp_path / "atlas" / "brain.yaml")
+    return Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml")
 
 
 def test_notice_only_for_a_newer_version(tmp_path: Path) -> None:

@@ -100,7 +100,7 @@ def test_a_hook_in_a_nested_repo_writes_to_the_workspace(
     ws = home / "Projects" / "acme"
     runner.invoke(app, ["init", "ACME", "--path", str(ws), "--lite"])
     (ws / "acme-api").mkdir()
-    (ws / "vault" / "daily_brief.md").write_text("# Daily Brief, acme\n")
+    (ws / "brain" / "vault" / "daily_brief.md").write_text("# Daily Brief, acme\n")
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(ws / "acme-api"))
     r = runner.invoke(app, ["brief", "--hook"], input=json.dumps({"session_id": "c1"}))
     assert r.exit_code == 0, r.output

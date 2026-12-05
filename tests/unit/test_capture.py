@@ -71,12 +71,12 @@ def test_capture_is_incremental_and_skips_tool_rows(tmp_path: Path) -> None:
         )
         + "\n"
     )
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         out = capture(agent, t, "s1")
         assert out["written"] == 4 and out["duplicate"] == 0 and out["queued"] == 4, out
-        queue = (tmp_path / "data" / "hindsight_queue.jsonl").read_text().splitlines()
+        queue = (tmp_path / "brain" / "data" / "hindsight_queue.jsonl").read_text().splitlines()
         assert len(queue) == 4  # Hindsight is never called from the hook
-        day = next((tmp_path / "vault" / "sessions").glob("*.md")).read_text()
+        day = next((tmp_path / "brain" / "vault" / "sessions").glob("*.md")).read_text()
         assert "deadline is 2026-12-01" in day and "URL https://docs.test/x" in day
         assert "ls -la" not in day and "total 0 files" not in day  # tool rows are not speech
         assert "[redacted]" in day and "hsk_abcdefghijklmnop1234" not in day
@@ -204,7 +204,7 @@ def test_brief_hook_adds_the_checkpoint_only_after_a_compaction(tmp_path: Path) 
         assert r.exit_code == 0, r.stdout
         return r.stdout
 
-    brief = tmp_path / "vault" / "daily_brief.md"
+    brief = tmp_path / "brain" / "vault" / "daily_brief.md"
     brief.unlink(missing_ok=True)
     assert hook("startup") == ""  # no brief, no compaction: the hook stays silent
     alone = json.loads(hook("compact"))["hookSpecificOutput"]["additionalContext"]
@@ -215,7 +215,7 @@ def test_brief_hook_adds_the_checkpoint_only_after_a_compaction(tmp_path: Path) 
     assert both.startswith("Task checkpoint") and "Daily Brief — 2026-11-03" in both
     fresh = json.loads(hook("startup"))["hookSpecificOutput"]["additionalContext"]
     assert "Task checkpoint" not in fresh and "Daily Brief — 2026-11-03" in fresh
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         assert len(agent.recent_events(event_type="checkpoint_injected")) == 2
 
 
@@ -225,7 +225,7 @@ def test_a_backlog_is_taken_in_runs_and_the_cursor_outlives_other_sessions(tmp_p
     t.write_text(
         "\n".join(line("user", f"user message number {i} here", f"u{i}") for i in range(80)) + "\n"
     )
-    with Agent.from_config(tmp_path / "brain.yaml") as agent:
+    with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
         first = capture(agent, t, "old")
         second = capture(agent, t, "old")
         assert (first["written"], second["written"]) == (50, 30), (first, second)

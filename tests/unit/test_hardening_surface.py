@@ -49,14 +49,14 @@ def with_models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     for a vector, and every way to reach a model recorded in the list returned."""
     out = tmp_path / "agent"
     init_agent("Atlas", out, False, user="Ada", lite=True)
-    yaml = out / "brain.yaml"
+    yaml = out / "brain" / "brain.yaml"
     yaml.write_text(
         yaml.read_text()
         .replace("transcripts: ~/.claude/projects", f"transcripts: {tmp_path}/p")
         .replace("stores:\n", "stores:\n  vectors: {model: fake}\n", 1)
         + "\nrecall:\n  judge: model\n  runner: claude\n"
     )
-    facts = out / "vault" / "facts.md"
+    facts = out / "brain" / "vault" / "facts.md"
     facts.write_text(
         facts.read_text() + "- The first mission is the payroll move, not started (2026-11-01)\n"
     )
@@ -201,7 +201,7 @@ def test_the_failure_hook_starts_no_model_logs_no_miss_and_is_silent_without_a_m
     )
     assert printed == ""
     assert calls == [], "a failed command must not start the embed worker or a model call"
-    with Agent.from_config(out / "brain.yaml") as agent:
+    with Agent.from_config(out / "brain" / "brain.yaml") as agent:
         assert agent.recent_events(event_type="recall_miss") == []
         assert agent.vectors is not None and agent.vectors.pending(), "nothing was embedded"
 
@@ -210,7 +210,7 @@ def test_session_start_recalls_missions_without_a_model_or_a_miss(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     out, calls = with_models(tmp_path, monkeypatch)
-    with Agent.from_config(out / "brain.yaml") as agent:
+    with Agent.from_config(out / "brain" / "brain.yaml") as agent:
         s = agent.brain_session("start", "s1")
         (line, found), *_ = s["missions"].items()
         assert "first mission" in line and "payroll move" in found[0]["text"]
@@ -354,7 +354,7 @@ def test_doctor_shows_vectors_and_judge_and_ends_with_attention(
     assert "fallback" not in doctor and "no record has a vector from fake" in doctor
     assert doctor.rstrip().endswith("Brain: ATTENTION")
 
-    with Agent.from_config(out / "brain.yaml") as agent:
+    with Agent.from_config(out / "brain" / "brain.yaml") as agent:
         agent.log_event("recall_degraded", {"part": "vectors", "reason": "the model did not load"})
         age(agent, 3)
         st = agent.brain_status()
@@ -453,7 +453,7 @@ def test_run_api_honours_its_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_a_mental_model_cut_at_load_says_so(tmp_path: Path) -> None:
     init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
-    cfg = tmp_path / "atlas" / "brain.yaml"
+    cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
     cfg.write_text(
         cfg.read_text()
         + textwrap.dedent("""
@@ -463,7 +463,7 @@ def test_a_mental_model_cut_at_load_says_so(tmp_path: Path) -> None:
             - {name: short-one, question: "What is short?"}
         """)
     )
-    folder = tmp_path / "atlas" / "vault" / "models"
+    folder = tmp_path / "atlas" / "brain" / "vault" / "models"
     folder.mkdir()
     head = "---\ntype: model\n---\n# Title\n\n_A briefing, not a source._\n\n"
     bullets = "".join(f"- claim number {i} about the system [facts.md:{i}]\n" for i in range(80))
@@ -482,7 +482,7 @@ def test_a_mental_model_cut_at_load_says_so(tmp_path: Path) -> None:
 
 def test_the_model_writer_sees_undated_and_never_the_files_date(tmp_path: Path) -> None:
     init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
-    cfg = tmp_path / "atlas" / "brain.yaml"
+    cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
     cfg.write_text(
         cfg.read_text()
         + textwrap.dedent("""
@@ -492,7 +492,7 @@ def test_the_model_writer_sees_undated_and_never_the_files_date(tmp_path: Path) 
             - {name: by-kind, question: "zebra", kinds: [fact]}
         """)
     )
-    facts = tmp_path / "atlas" / "vault" / "facts.md"
+    facts = tmp_path / "atlas" / "brain" / "vault" / "facts.md"
     facts.write_text(
         facts.read_text()
         + "- Ada wants the quokka channel back\n- The quokka channel was removed (2026-11-02)\n"

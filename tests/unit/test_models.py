@@ -15,7 +15,7 @@ TODAY = date(2026, 11, 12)
 
 def make(tmp_path: Path, extra: str = "") -> Agent:
     init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
-    cfg = tmp_path / "atlas" / "brain.yaml"
+    cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
     cfg.write_text(
         cfg.read_text()
         + "\nmodels:\n  items:\n    - name: working-style\n"
@@ -63,11 +63,11 @@ def test_a_model_is_written_with_sources_and_uncited_claims_are_dropped(tmp_path
         out = models.refresh(a, run=run, today=TODAY)
         assert out["working-style"].endswith("read, 2 cited, 2 uncited claim(s) dropped")
         assert "(pattern, " in seen[0] and "Question: How does the user like to work?" in seen[0]
-        (tmp_path / "atlas" / "vault" / "patterns.md").open("a").write(
+        (tmp_path / "atlas" / "brain" / "vault" / "patterns.md").open("a").write(
             "- **Token** — the deploy token is ghp_" + "a1B2" * 9 + " (2026-11-01)\n"
         )
         assert all("ghp_" not in r["text"] for r in models.gather(a, a.config.models.items[0], 50))  # type: ignore[union-attr]
-        text = (tmp_path / "atlas" / "vault" / "models" / "working-style.md").read_text()
+        text = (tmp_path / "atlas" / "brain" / "vault" / "models" / "working-style.md").read_text()
         assert "- Show proof before saying done [patterns.md:" in text
         assert "essays" not in text and "Cites nothing" not in text and "briefing." not in text
         assert "- Unknown: how they like to be greeted" in text
@@ -77,7 +77,7 @@ def test_a_model_is_written_with_sources_and_uncited_claims_are_dropped(tmp_path
         assert a.brain_status()["models"] == {"working-style": "fresh"}
         # the briefing is not a memory: recall never returns it
         assert all("Show proof" not in r["text"] for r in a.brain_recall("proof done")["results"])
-        day = tmp_path / "atlas" / "vault" / "sessions" / "2026-11-12.md"
+        day = tmp_path / "atlas" / "brain" / "vault" / "sessions" / "2026-11-12.md"
         day.write_text(
             "# 2026-11-12\n\n## Said (hook)\n- please ship the report\n\n"
             "## Decisions Made\n- shipped\n"
@@ -100,7 +100,7 @@ def test_stale_only_when_what_it_rests_on_changes(tmp_path: Path) -> None:
         again = models.refresh(a, run=answer("- never called [1]"), today=TODAY)
         assert again["working-style"] == "fresh, left as it is"
 
-        patterns = tmp_path / "atlas" / "vault" / "patterns.md"
+        patterns = tmp_path / "atlas" / "brain" / "vault" / "patterns.md"
         patterns.write_text(patterns.read_text().replace("Wants proof", "Wanted proof"))
         assert "1 cited record(s) changed or were removed" in models.status(a)["working-style"]
 
@@ -120,7 +120,7 @@ def test_one_new_record_that_matches_the_question_is_enough(tmp_path: Path) -> N
 def test_a_failed_or_empty_run_keeps_the_file_it_had(tmp_path: Path) -> None:
     with make(tmp_path) as a:
         models.refresh(a, run=answer("- Proof first {proof}"), today=TODAY)
-        path = tmp_path / "atlas" / "vault" / "models" / "working-style.md"
+        path = tmp_path / "atlas" / "brain" / "vault" / "models" / "working-style.md"
         before = path.read_text()
 
         def boom(system: str, prompt: str) -> str:
@@ -172,7 +172,7 @@ def test_brain_models_exits_non_zero_when_a_model_was_rejected(
 
 def test_models_are_off_without_the_block_and_the_question_change_is_seen(tmp_path: Path) -> None:
     init_agent("Bare", tmp_path / "bare", False, user="Ada", lite=True)
-    with Agent.from_config(tmp_path / "bare" / "brain.yaml") as bare:
+    with Agent.from_config(tmp_path / "bare" / "brain" / "brain.yaml") as bare:
         assert bare.config.models is None and "models" not in bare.brain_status()
         assert models.refresh(bare) == {"note": "no `models:` in brain.yaml, or no vault"}
     with make(tmp_path) as a:

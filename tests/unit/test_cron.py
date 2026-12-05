@@ -43,7 +43,7 @@ class FakeHindsight(HindsightStore):
 
 def make(tmp_path: Path) -> Agent:
     init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
-    vault = tmp_path / "atlas" / "vault"
+    vault = tmp_path / "atlas" / "brain" / "vault"
     corr = "\n".join(
         f"### [{d}] {t}\n- **Error:** e\n- **Correction:** c\n- **Implied rule:** r\n"
         f"- **Theme:** {th}\n- **Promoted:** No\n"
@@ -74,7 +74,7 @@ def make(tmp_path: Path) -> Agent:
         "---\ntype: session\n---\n# Session Archive — 2026-11-01\n\n"
         "## What We Discussed\n- fresh topic\n"
     )
-    agent = Agent.from_config(tmp_path / "atlas" / "brain.yaml")
+    agent = Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml")
     agent.stores[:] = [s for s in agent.stores if not isinstance(s, HindsightStore)] + [
         FakeHindsight()
     ]
@@ -99,7 +99,7 @@ def test_daily_writes_brief_health_and_skips_backup(
     assert "old-page.md (62d) → `/distill --refresh old-page`" in brief
     assert "### 2026-11-01\n- fresh topic" in brief, "written lines only, no headings"
     assert out["backup"].startswith("skipped")
-    log = (tmp_path / "atlas" / "vault" / "health_log.md").read_text()
+    log = (tmp_path / "atlas" / "brain" / "vault" / "health_log.md").read_text()
     assert "- 2026-11-02 ok=True stores=5/5 lint=0 context=" in log
 
 
@@ -110,7 +110,7 @@ def test_weekly_archives_old_sessions_and_refreshes_models(tmp_path: Path) -> No
     assert out["archived"] == {"2026-09": 1} and out["mental_models"] == {
         "active-priorities": "refreshed"
     }
-    sessions = tmp_path / "atlas" / "vault" / "sessions"
+    sessions = tmp_path / "atlas" / "brain" / "vault" / "sessions"
     assert (
         not (sessions / "2026-09-20.md").exists()
         and (sessions / "archive" / "2026-09" / "2026-09-20.md").exists()
@@ -155,7 +155,7 @@ def test_daily_survives_a_typo_date_in_corrections(
 ) -> None:
     monkeypatch.setattr(cron, "_admin", lambda: None)
     agent = make(tmp_path)
-    corr = tmp_path / "atlas" / "vault" / "corrections.md"
+    corr = tmp_path / "atlas" / "brain" / "vault" / "corrections.md"
     corr.write_text(corr.read_text() + "\n### [2026-13-01] Typed by hand\n- **Theme:** x\n")
     with agent:
         out = cron.daily(agent, TODAY)
@@ -342,7 +342,7 @@ def test_launchd_install_and_uninstall_call_launchctl(
 
 def test_weekly_removes_per_file_locks_left_by_old_versions(tmp_path: Path) -> None:
     agent = make(tmp_path)
-    sdir = tmp_path / "atlas" / "vault" / "sessions"
+    sdir = tmp_path / "atlas" / "brain" / "vault" / "sessions"
     (sdir / ".2026-09-20.md.lock").write_text("")
     with agent:
         cron.consolidate(sdir, TODAY)
@@ -354,7 +354,7 @@ def test_growth_section_names_rules_missions_and_old_pending(
 ) -> None:
     monkeypatch.setattr(cron, "_admin", lambda: None)
     agent = make(tmp_path)
-    vault = tmp_path / "atlas" / "vault"
+    vault = tmp_path / "atlas" / "brain" / "vault"
     corr = vault / "corrections.md"
     corr.write_text(
         corr.read_text().replace(
@@ -376,7 +376,7 @@ def test_growth_section_names_rules_missions_and_old_pending(
         "| Decision | Why | Classification |\n|---|---|---|\n"
         "| buy the domain | money | irreversible × low-risk |\n"
     )
-    seen = tmp_path / "atlas" / "data" / "pending_seen.json"
+    seen = tmp_path / "atlas" / "brain" / "data" / "pending_seen.json"
     seen.parent.mkdir(parents=True, exist_ok=True)
     seen.write_text(json.dumps({"buy the domain": "2026-10-01", "gone decision": "2026-09-01"}))
     with agent:
@@ -390,7 +390,7 @@ def test_growth_section_names_rules_missions_and_old_pending(
 
 def test_growth_counts_recurrence_from_the_stated_promotion_date(tmp_path: Path) -> None:
     agent = make(tmp_path)
-    vault = tmp_path / "atlas" / "vault"
+    vault = tmp_path / "atlas" / "brain" / "vault"
     corr = vault / "corrections.md"
     corr.write_text(
         corr.read_text().replace(
@@ -408,7 +408,7 @@ def test_growth_counts_recurrence_from_the_stated_promotion_date(tmp_path: Path)
 
 def test_reinforce_lists_decisions_at_the_spaced_intervals(tmp_path: Path) -> None:
     agent = make(tmp_path)
-    (tmp_path / "atlas" / "vault" / "decisions_log.md").write_text(
+    (tmp_path / "atlas" / "brain" / "vault" / "decisions_log.md").write_text(
         "# Decisions\n\n## 2026-10-30 — Three days old\n**Decision:** a\n\n"
         "## 2026-10-28 — Five days old\n**Decision:** b\n\n## 2026-10-03 — Thirty days old\n"
     )
@@ -423,7 +423,7 @@ def test_weekly_drafts_a_rule_per_recurring_theme_and_reflects(tmp_path: Path) -
     agent = make(tmp_path)
     agent._stores = [*agent.stores, FakeHindsight()]
     out = cron.weekly(agent, TODAY)
-    vault = tmp_path / "atlas" / "vault"
+    vault = tmp_path / "atlas" / "brain" / "vault"
     draft = vault / "procedures" / "_drafts" / "rule-verification.md"
     assert out["rule_drafts"] == [str(draft)]  # authority has 1 correction, verification 4
     body = draft.read_text()
