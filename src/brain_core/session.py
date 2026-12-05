@@ -20,7 +20,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from brain_core import recall
+from brain_core import graph_view, recall
 from brain_core.stores.hindsight import HindsightStore, document_id
 from brain_core.stores.vault import _SECRET, VaultStore, _Lock, read_safe, redact, refuses_write
 from brain_core.stores.vault import read_text as _read
@@ -169,6 +169,13 @@ def session_end(
     out["marker"] = str(marker)
     agent.log_event("session_end", {"session_id": sid, "closed": closing, "writes": len(writes)})
     agent.end_session()
+    out["graph"] = "off"
+    if cfg.graph_view:
+        # a view of the memory, after the close is written: its failure never stops the close
+        try:
+            out["graph"] = f"written: {graph_view.write_memory_page(agent)[0]}"
+        except Exception as e:
+            out["graph"] = f"failed: {type(e).__name__}: {e}"
     return out
 
 

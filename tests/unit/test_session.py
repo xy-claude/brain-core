@@ -7,6 +7,8 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 import brain_core
 from brain_core import Agent
 from brain_core.stores.hindsight import HindsightStore
@@ -28,7 +30,9 @@ class FakeHindsight(HindsightStore):
         raise AssertionError(tool)
 
 
-def make(tmp_path: Path, *, queue: bool = True) -> tuple[Agent, Path, FakeHindsight]:
+def make(
+    tmp_path: Path, *, queue: bool = True, graph_view: bool = True
+) -> tuple[Agent, Path, FakeHindsight]:
     vault = tmp_path / "vault"
     vault.mkdir()
     (vault / "daily_brief.md").write_text("# Daily Brief — 2026-10-30\n\n## Hot Corrections\n- x\n")
@@ -58,6 +62,7 @@ def make(tmp_path: Path, *, queue: bool = True) -> tuple[Agent, Path, FakeHindsi
           mental_models: [active-priorities, user-working-style]
           peers: ['{tmp_path}/*/last_standalone_session.md']
           queue: {q if queue else "null"}
+          graph_view: {str(graph_view).lower()}
         """)
     )
     agent = Agent.from_config(cfg)
@@ -238,3 +243,39 @@ def test_inbox_counts_items_below_the_templates_empty_banner(tmp_path: Path) -> 
             + "\n## Entity proposals\n- [ ] [[A]] — proposed\n- [ ] [[B]] — proposed\n"
         )
         assert agent.brain_session("start", "s2")["inbox"] == 2
+
+
+def test_session_end_writes_graph(tmp_path: Path) -> None:
+    agent, _vault, _fake = make(tmp_path)
+    with agent:
+        agent.brain_session("start", "s1")
+        agent.brain_remember("Project Atlas uses SQLite", "fact")
+        out = agent.brain_session("end")
+        page = agent.data_dir / "graph.html"
+    assert out["graph"] == f"written: {page}"
+    assert page.exists()
+
+
+def test_session_end_graph_off(tmp_path: Path) -> None:
+    agent, _vault, _fake = make(tmp_path, graph_view=False)
+    with agent:
+        agent.brain_session("start", "s1")
+        out = agent.brain_session("end")
+        page = agent.data_dir / "graph.html"
+    assert out["graph"] == "off"
+    assert not page.exists()
+
+
+def test_session_end_survives_graph_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(agent: Agent) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("brain_core.graph_view.write_memory_page", boom)
+    agent, _vault, _fake = make(tmp_path)
+    with agent:
+        agent.brain_session("start", "s1")
+        out = agent.brain_session("end")
+    assert out["graph"] == "failed: RuntimeError: boom"
+    assert Path(out["marker"]).exists()
