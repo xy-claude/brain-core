@@ -16,14 +16,17 @@ import json
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from brain_core import recall, remember
+from brain_core import embed, models, recall, remember
 from brain_core.stores.base import Kind
-from brain_core.stores.transcripts import _rows
-from brain_core.stores.vault import _SECRET, VaultStore, redact
+from brain_core.stores.transcripts import TranscriptStore, _rows, project_dir
+from brain_core.stores.vault import _SECRET, VaultStore, _Lock, read_text, redact
+
+if TYPE_CHECKING:
+    from brain_core.agent import Agent
 
 SYSTEM = """You read part of a conversation between a user and an AI agent and list what the agent should remember in later sessions.
 
@@ -41,6 +44,7 @@ TEXT_CHARS = 300
 QUOTE_CHARS = 200
 KNOWN_JACCARD = 0.6  # token overlap with a held record of the kind: already known
 QUIET_MINUTES = 30  # a transcript written to more recently is a session still running
+TIMEOUT = 300.0  # seconds one model call may take
 SECTION = "Derived proposals"
 KINDS = ("fact", "decision", "correction", "pattern")
 _TOOL = ("$ ", "[", "→")  # how the transcript parser starts a tool call or a tool result
@@ -211,3 +215,155 @@ def _fold(text: str) -> str:
 
 def _jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(a | b) if a | b else 0.0
+
+
+# ── a run ─────────────────────────────────────────────────────────────────────
+
+
+def runner_for(agent: Agent) -> models.Runner:
+    """The model ``derive:`` names, on the runner it names, with a time limit per call."""
+    cfg = agent.config.derive
+    assert cfg is not None
+    fn = models.run_api if cfg.runner == "api" else models.run_claude
+    return lambda system, text: fn(system, text, cfg.model, timeout=TIMEOUT)
+
+
+def stage(agent: Agent, vault: VaultStore, proposals: list[Proposal]) -> int:
+    """Append the proposals never staged before under ``## Derived proposals`` of the inbox,
+    and log their keys: a line someone deleted does not come back. Returns how many were added."""
+    fresh = _fresh(agent, proposals)
+    if not fresh:
+        return 0
+    inbox = vault.root / agent.config.session.inbox
+    added = vault.append_section(inbox, SECTION, [p.line() for p in fresh])
+    for p in fresh:
+        agent.log_event("derive_staged", {"key": p.key()})
+    return added
+
+
+def _fresh(agent: Agent, proposals: list[Proposal]) -> list[Proposal]:
+    out: dict[str, Proposal] = {}
+    for p in proposals:
+        key = p.key()
+        if key not in out and not agent.db.fetchone(
+            "SELECT 1 FROM events WHERE event_type = 'derive_staged' "
+            "AND json_extract(payload, '$.key') = ?",
+            (key,),
+        ):
+            out[key] = p
+    return list(out.values())
+
+
+def _cursor(agent: Agent, path: Path) -> int:
+    row = agent.db.fetchone(
+        "SELECT json_extract(payload, '$.line') AS line FROM events WHERE event_type = 'derive' "
+        "AND json_extract(payload, '$.transcript') = ? ORDER BY id DESC LIMIT 1",
+        (str(path),),
+    )
+    return int(row["line"] or 0) if row else 0
+
+
+def run(
+    agent: Agent,
+    *,
+    run: models.Runner | None = None,
+    transcript: Path | None = None,
+    dry_run: bool = False,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Read the transcripts from where the last run stopped, ask the model about each chunk
+    that holds a user row (at most ``derive.calls`` times), and stage the quoted items in the
+    inbox. One run at a time per machine. ``dry_run``: the lines are returned instead of
+    staged, and no cursor or event is written. A runner failure ends the run before the chunk
+    that failed, so the next run asks about it again."""
+    out: dict[str, Any] = {
+        "calls": 0,
+        "staged": 0,
+        "dropped": dict.fromkeys(("unquoted", "known", "secret", "invalid"), 0),
+        "error": None,
+        "skipped": None,
+        "lines": [],
+    }
+    cfg = agent.config.derive
+    store = next((s for s in agent.stores if isinstance(s, TranscriptStore)), None)
+    vault = next((s for s in agent.stores if isinstance(s, VaultStore)), None)
+    if cfg is None or store is None or vault is None:
+        out["skipped"] = (
+            "derive is off"
+            if cfg is None
+            else "stores.transcripts is not set"
+            if store is None
+            else "stores.vault is not set"
+        )
+        return out
+    now = now or datetime.now(UTC)
+    held = agent.recent_events(event_type="derive_epoch", limit=1)
+    if held:
+        epoch = datetime.fromisoformat(str(held[0].payload["at"]))
+    else:  # the first run: the backlog before this is never read
+        epoch = now - timedelta(days=cfg.backfill_days)
+        if not dry_run:
+            agent.log_event("derive_epoch", {"at": epoch.isoformat()})
+    if transcript is not None:
+        paths = [transcript.expanduser().absolute()]
+    else:
+        folders = [project_dir(store.projects_root, r) for r in store.agent_roots]
+        paths = sorted({p for f in folders if f.is_dir() for p in f.glob("*.jsonl")})
+    ask = run
+    # every workspace's daily job starts in the same minute: one model process at a time
+    with _Lock(embed.home() / "derive"):
+        for path in paths:
+            try:
+                mtime = path.stat().st_mtime
+                if transcript is None and now.timestamp() - mtime < QUIET_MINUTES * 60:
+                    continue  # a session still running; the next run reads it
+                if mtime < epoch.timestamp():
+                    continue  # last written before the epoch: all of it is backlog
+                for chunk in chunks(path, _cursor(agent, path), epoch):
+                    if any(r.role == "user" for r in chunk.rows):
+                        if out["calls"] >= cfg.calls:
+                            return out  # the rest waits for the next run
+                        ask = ask or runner_for(agent)
+                        try:
+                            reply = ask(SYSTEM, prompt(chunk))
+                        except models.RunnerError as e:
+                            return _failed(agent, out, path, str(e), dry_run)
+                        out["calls"] += 1
+                        kept, why = check(parse(reply), chunk, path.stem, vault)
+                        for k, n in why.items():
+                            out["dropped"][k] += n
+                        if dry_run:
+                            out["lines"] += [p.line() for p in _fresh(agent, kept)]
+                        else:
+                            out["staged"] += stage(agent, vault, kept)
+                    if not dry_run:
+                        agent.log_event("derive", {"transcript": str(path), "line": chunk.end_line})
+            except OSError as e:  # one file the disk cannot give does not stop the run
+                _failed(agent, out, path, f"{path.name}: {e}", dry_run)
+    return out
+
+
+def _failed(
+    agent: Agent, out: dict[str, Any], path: Path, error: str, dry_run: bool
+) -> dict[str, Any]:
+    out["error"] = error
+    if not dry_run:
+        agent.log_event("derive_error", {"transcript": str(path), "error": error})
+    return out
+
+
+def waiting(agent: Agent, vault: VaultStore) -> int:
+    """Proposals still in the inbox: a line confirmed or deleted no longer waits."""
+    inbox = vault.root / agent.config.session.inbox
+    if not inbox.exists():
+        return 0
+    return sum(1 for ln in read_text(inbox).splitlines() if ln.startswith("- derive proposal"))
+
+
+def last_error(agent: Agent) -> str | None:
+    """The newest run failure, unless a cursor moved after it."""
+    failed = agent.recent_events(event_type="derive_error", limit=1)
+    moved = agent.recent_events(event_type="derive", limit=1)
+    if not failed or (moved and moved[0].id > failed[0].id):
+        return None
+    return str(failed[0].payload.get("error", ""))

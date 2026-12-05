@@ -3,22 +3,44 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+import os
+import sys
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from brain_core.derive import Chunk, Proposal, Row, check, chunks, parse, prompt
-from brain_core.stores.vault import VaultStore
+import pytest
+import yaml
+
+from brain_core import Agent, embed, models
+from brain_core.cli.init import init_agent
+from brain_core.derive import (
+    Chunk,
+    Proposal,
+    Row,
+    check,
+    chunks,
+    last_error,
+    parse,
+    prompt,
+    run,
+    stage,
+    waiting,
+)
+from brain_core.derive import runner_for as real_runner_for
+from brain_core.stores.transcripts import project_dir
+from brain_core.stores.vault import VaultStore, _Lock
 
 EPOCH = datetime(2026, 11, 1, tzinfo=UTC)
 TS = "2026-12-01T10:00:00.000Z"
 
 
-def _jsonl(rows: list[tuple[str, Any] | tuple[str, Any, str]]) -> str:
+def _jsonl(rows: Sequence[tuple[Any, ...]], when: str = TS) -> str:
     """Transcript lines: (role, content) or (role, content, timestamp)."""
     out = []
     for i, row in enumerate(rows):
-        role, content, ts = row if len(row) == 3 else (*row, TS)
+        role, content, ts = row if len(row) == 3 else (*row, when)
         out.append(
             json.dumps(
                 {
@@ -33,7 +55,7 @@ def _jsonl(rows: list[tuple[str, Any] | tuple[str, Any, str]]) -> str:
     return "\n".join(out) + "\n"
 
 
-def _file(tmp_path: Path, rows: list[tuple[str, Any] | tuple[str, Any, str]]) -> Path:
+def _file(tmp_path: Path, rows: Sequence[tuple[Any, ...]]) -> Path:
     path = tmp_path / "c1a27877-0000.jsonl"
     path.write_text(_jsonl(rows), encoding="utf-8")
     return path
@@ -220,3 +242,276 @@ def test_the_proposal_line_has_the_fixed_shape() -> None:
     )
     agent = Proposal("fact", "t", "q", "assistant", "2026-12-01", "c1a27877")
     assert "said by the agent" in agent.line()
+
+
+# ── a run ─────────────────────────────────────────────────────────────────────
+
+NOW = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+RECENT = "2026-12-06T10:00:00.000Z"  # two hours before NOW, after the default epoch
+SAID = [
+    ("user", "Remember that we ship on Fridays, always."),
+    ("assistant", "Noted: shipping happens on Fridays."),
+]
+ITEM = {
+    "kind": "decision",
+    "text": "Releases ship on Fridays.",
+    "quote": "we ship on Fridays",
+    "speaker": "user",
+}
+
+
+class Fake:
+    """A runner that records each prompt and answers ``reply``, or fails with ``error``."""
+
+    def __init__(self, items: list[dict[str, str]] | None = None, error: str = "") -> None:
+        self.reply = json.dumps({"items": items or []})
+        self.error = error
+        self.prompts: list[str] = []
+
+    def __call__(self, system: str, text: str) -> str:
+        self.prompts.append(text)
+        if self.error:
+            raise models.RunnerError(self.error)
+        return self.reply
+
+
+def make(tmp_path: Path, extra: dict[str, Any] | None = None, transcripts: bool = True) -> Agent:
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
+    data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    if transcripts:
+        data["stores"]["transcripts"] = str(tmp_path / "projects")
+    else:
+        data["stores"].pop("transcripts", None)
+    data["derive"] = {"runner": "claude", **(extra or {})}
+    cfg.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return Agent.from_config(cfg)
+
+
+def session(
+    tmp_path: Path,
+    agent: Agent,
+    rows: Sequence[tuple[Any, ...]],
+    age: timedelta = timedelta(hours=1),
+) -> Path:
+    """Append ``rows`` to a transcript of the agent's folder, last written ``age`` before NOW."""
+    folder = project_dir(tmp_path / "projects", agent.project_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "c1a27877-0000.jsonl"
+    with path.open("a", encoding="utf-8") as f:
+        f.write(_jsonl(rows, RECENT))
+    t = (NOW - age).timestamp()
+    os.utime(path, (t, t))
+    return path
+
+
+def vault_of(agent: Agent) -> VaultStore:
+    return next(s for s in agent.stores if isinstance(s, VaultStore))
+
+
+def test_a_run_stages_quoted_items_in_the_inbox(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID)
+    vault = vault_of(agent)
+    files = ("facts.md", "decisions_log.md", "corrections.md", "patterns.md")
+    before = {f: (vault.root / f).read_bytes() for f in files if (vault.root / f).exists()}
+    out = run(agent, run=Fake([ITEM]), now=NOW)
+    assert (out["calls"], out["staged"], out["error"]) == (1, 1, None)
+    inbox = (vault.root / agent.config.session.inbox).read_text(encoding="utf-8")
+    assert "## Derived proposals\n- derive proposal (2026-12-06, transcript c1a27877" in inbox
+    assert "[decision] Releases ship on Fridays." in inbox
+    assert {f: (vault.root / f).read_bytes() for f in before} == before
+    assert waiting(agent, vault) == 1
+
+
+def test_a_second_run_reads_only_new_lines(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID)
+    fake = Fake()
+    run(agent, run=fake, now=NOW)
+    run(agent, run=fake, now=NOW)
+    assert len(fake.prompts) == 1
+    session(tmp_path, agent, [("user", "One more request, about the release notes.")])
+    run(agent, run=fake, now=NOW)
+    assert len(fake.prompts) == 2
+    assert "release notes" in fake.prompts[1] and "Fridays" not in fake.prompts[1]
+
+
+def test_a_chunk_without_a_user_row_calls_no_model(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    session(tmp_path, agent, [("assistant", "A reply nobody asked for, part one.")] * 2)
+    fake = Fake()
+    out = run(agent, run=fake, now=NOW)
+    assert fake.prompts == [] and out["calls"] == 0
+    assert agent.recent_events(event_type="derive")[0].payload["line"] == 2
+
+
+def test_a_deleted_proposal_is_not_staged_again(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    vault = vault_of(agent)
+    p = Proposal(
+        "fact", "The staging host runs on port 8080.", "port 8080", "user", "2026-12-06", "abc"
+    )
+    assert stage(agent, vault, [p, p]) == 1
+    inbox = vault.root / agent.config.session.inbox
+    kept = [
+        ln for ln in inbox.read_text(encoding="utf-8").splitlines() if "derive proposal" not in ln
+    ]
+    inbox.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    assert stage(agent, vault, [p]) == 0
+    assert waiting(agent, vault) == 0
+
+
+def test_a_recent_transcript_waits_for_the_next_run(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID, age=timedelta(minutes=5))
+    fake = Fake()
+    run(agent, run=fake, now=NOW)
+    assert fake.prompts == []
+
+
+def test_a_named_transcript_is_read_even_when_recent(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    path = session(tmp_path, agent, SAID, age=timedelta(minutes=5))
+    fake = Fake()
+    run(agent, run=fake, transcript=path, now=NOW)
+    assert len(fake.prompts) == 1
+
+
+def test_calls_per_run_are_capped(tmp_path: Path) -> None:
+    agent = make(tmp_path, {"calls": 1})
+    session(tmp_path, agent, [("user", f"row {i} " + "word " * 400) for i in range(30)])
+    fake = Fake()
+    assert run(agent, run=fake, now=NOW)["calls"] == 1
+    assert len(fake.prompts) == 1 and "row 29" not in fake.prompts[0]
+    run(agent, run=fake, now=NOW)
+    assert len(fake.prompts) == 2 and "row 29" in fake.prompts[1]
+
+
+def test_a_failed_call_keeps_the_cursor(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID)
+    out = run(agent, run=Fake(error="boom"), now=NOW)
+    assert out["error"] == "boom" and out["calls"] == 0
+    assert last_error(agent) == "boom"
+    good = Fake([ITEM])
+    assert run(agent, run=good, now=NOW)["staged"] == 1
+    assert "we ship on Fridays" in good.prompts[0]
+    assert last_error(agent) is None
+
+
+def test_dry_run_stages_nothing_and_moves_no_cursor(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID)
+    vault = vault_of(agent)
+    inbox = vault.root / agent.config.session.inbox
+    held = inbox.read_bytes() if inbox.exists() else None
+    out = run(agent, run=Fake([ITEM]), dry_run=True, now=NOW)
+    assert len(out["lines"]) == 1 and out["lines"][0].startswith("- derive proposal (")
+    assert out["staged"] == 0
+    assert (inbox.read_bytes() if inbox.exists() else None) == held
+    for kind in ("derive", "derive_epoch", "derive_staged"):
+        assert agent.recent_events(event_type=kind) == []
+    later = Fake([ITEM])
+    assert run(agent, run=later, now=NOW)["staged"] == 1
+    assert len(later.prompts) == 1
+
+
+def test_dry_run_logs_no_error(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID)
+    assert run(agent, run=Fake(error="boom"), dry_run=True, now=NOW)["error"] == "boom"
+    assert last_error(agent) is None
+
+
+def test_without_a_transcripts_store_nothing_is_called(tmp_path: Path) -> None:
+    agent = make(tmp_path, transcripts=False)
+    fake = Fake()
+    out = run(agent, run=fake, now=NOW)
+    assert out["skipped"] == "stores.transcripts is not set" and fake.prompts == []
+
+
+def test_the_first_run_sets_the_epoch_from_backfill_days(tmp_path: Path) -> None:
+    agent = make(tmp_path, {"backfill_days": 2})
+    old = (NOW - timedelta(days=3)).isoformat()
+    new = (NOW - timedelta(days=1)).isoformat()
+    session(
+        tmp_path,
+        agent,
+        [
+            ("user", "A request from three days back.", old),
+            ("user", "A request from yesterday.", new),
+        ],
+    )
+    fake = Fake()
+    run(agent, run=fake, now=NOW)
+    assert "yesterday" in fake.prompts[0] and "three days" not in fake.prompts[0]
+    (epoch,) = agent.recent_events(event_type="derive_epoch")
+    assert epoch.payload["at"] == (NOW - timedelta(days=2)).isoformat()
+
+
+def test_a_transcript_older_than_the_epoch_is_not_opened(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    path = session(tmp_path, agent, SAID, age=timedelta(days=30))
+    path.chmod(0o000)  # opened, it would raise
+    try:
+        assert run(agent, run=Fake(), now=NOW)["error"] is None
+    finally:
+        path.chmod(0o644)
+
+
+def test_an_unreadable_transcript_is_reported_not_raised(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    folder = project_dir(tmp_path / "projects", agent.project_dir)
+    folder.mkdir(parents=True)
+    (folder / "broken.jsonl").mkdir()  # a folder where a file should be: reading it fails
+    t = (NOW - timedelta(hours=1)).timestamp()
+    os.utime(folder / "broken.jsonl", (t, t))
+    out = run(agent, run=Fake(), now=NOW)
+    assert out["error"] and "broken.jsonl" in out["error"]
+    assert last_error(agent) == out["error"]
+
+
+def test_the_runner_is_the_configured_small_model_with_a_time_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = make(tmp_path)
+    seen: list[tuple[str | None, float]] = []
+
+    def fake(system: str, text: str, model: str | None = None, timeout: float = 0) -> str:
+        seen.append((model, timeout))
+        return "{}"
+
+    monkeypatch.setattr(models, "run_claude", fake)
+    real_runner_for(agent)("system", "text")
+    assert seen == [("claude-haiku-5-5", 300)]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock")
+def test_the_run_holds_the_machine_lock_while_the_model_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+
+    monkeypatch.setenv("BRAIN_EMBED_HOME", str(tmp_path / "embed"))
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID)
+    lock = _Lock(embed.home() / "derive").path
+    held: list[bool] = []
+
+    def busy(system: str, text: str) -> str:
+        fd = os.open(lock, os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held.append(False)
+        except BlockingIOError:
+            held.append(True)
+        finally:
+            os.close(fd)
+        return "{}"
+
+    run(agent, run=busy, now=NOW)
+    assert held == [True]
+    fd = os.open(lock, os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # free again after the run
+    os.close(fd)

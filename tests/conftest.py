@@ -36,6 +36,17 @@ def _no_pypi(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_real_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reaches a real model through ``brain derive``: `claude` may be on PATH. A test
+    passes its own runner, or sets ``derive.runner_for`` itself."""
+
+    def refuse(agent: object) -> None:
+        raise AssertionError("a test reached derive.runner_for: pass run= or patch it")
+
+    monkeypatch.setattr("brain_core.derive.runner_for", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_backup(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test reaches the real ``hindsight-admin``. `brain daily` runs it when it is on PATH:
     that starts the developer's own Hindsight database and writes a dump over the backup file
