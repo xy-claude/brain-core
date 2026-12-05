@@ -1,6 +1,7 @@
 # brain-core live state, never source
 data/
 logs/
+memory-graph.html
 vault/daily_brief.md
 
 # Python / OS

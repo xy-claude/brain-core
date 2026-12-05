@@ -22,6 +22,7 @@ from brain_core.graph_view import (
     MemoryNode,
     build_memory_graph,
     render_memory_page,
+    write_memory_page,
 )
 from brain_core.remember import brain_remember
 from brain_core.storage import Database
@@ -287,8 +288,9 @@ def test_cli_graph_view(tmp_path: Path) -> None:
     cfg, data = two_facts(tmp_path)
     r = CliRunner().invoke(app, ["graph", "view", str(cfg)])
     assert r.exit_code == 0, r.output
-    page = data / "graph.html"
+    page = cfg.parent / "memory-graph.html"
     assert page.exists()
+    assert not (data / "graph.html").exists()
     assert r.output.splitlines() == [
         f"wrote {page}: 2 memories, 0 entities, 1 links (temporal 1)",
         "semantic: skipped, no vectors store",
@@ -296,10 +298,24 @@ def test_cli_graph_view(tmp_path: Path) -> None:
 
 
 def test_cli_graph_view_without_numpy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cfg, data = two_facts(tmp_path)
+    cfg, _data = two_facts(tmp_path)
     cfg.write_text(cfg.read_text() + "  vectors: {model: m}\n")  # a vectors store, no numpy
     monkeypatch.setitem(sys.modules, "numpy", None)
     r = CliRunner().invoke(app, ["graph", "view", str(cfg)])
     assert r.exit_code == 0, r.output
-    assert (data / "graph.html").exists()
+    assert (cfg.parent / "memory-graph.html").exists()
     assert "semantic: skipped, numpy not installed (brain-core-mcp[vectors])" in r.output
+
+
+def test_page_in_data_dir_without_config_path(tmp_path: Path) -> None:
+    cfg, data = two_facts(tmp_path)
+    with Agent.from_config(cfg) as agent:
+        bare = Agent(agent.config, agent.db, data)  # an agent built without a brain.yaml path
+        path, _graph = write_memory_page(bare)
+    assert path == data / "memory-graph.html"
+    assert path.exists()
+
+
+def test_template_ignores_memory_graph() -> None:
+    lines = files("brain_core").joinpath("templates/agent/_gitignore").read_text().splitlines()
+    assert "memory-graph.html" in lines

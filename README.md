@@ -392,6 +392,7 @@ Say "thanks, we're done" and it runs `brain_session('end')`. Tomorrow at 06:07 `
 │                             compaction, recall of past sessions when a command fails
 ├── .mcp.json                 brain serve . + Hindsight
 ├── brain.yaml                stores, session files, cron schedule
+├── memory-graph.html         the memory constellation: brain graph view, refreshed at session end
 ├── vault/                    facts.md patterns.md decisions_log.md corrections.md relations.md
 │   ├── entities/             one note per entity: a stable id, its type, its aliases
 │   ├── record_meta.md        search keys, source, replaced values and valid dates, by record id
@@ -400,7 +401,6 @@ Say "thanks, we're done" and it runs `brain_session('end')`. Tomorrow at 06:07 `
 │   ├── knowledge/ raw/       the LLM-wiki: immutable sources, compiled pages
 │   └── executive_state.md    objective, missions, pending decisions
 ├── data/brain.db             SQLite: the FTS5 index of every record, transcript index, event log, relations mirror, claims
-├── data/graph.html           the memory constellation: brain graph view, refreshed at session end
 └── data/journal.db           SQLite: when the vault held each version of each record and claim row; backed up daily, never rebuilt
 ```
 
@@ -516,7 +516,7 @@ Rules: idempotent by content hash, append-only, nothing deleted. Text that looks
 
 ## Memory constellation
 
-`brain graph view` draws the project's memories as a star field in one page, `data/graph.html`, and prints where it wrote it with the counts: memories, entities and links by type. `--open` opens it in the system browser. Every session end writes it again; `session: {graph_view: false}` in brain.yaml turns that off. A failure there never stops the close: the reply says `graph: failed: …` and the close marker is still written.
+`brain graph view` draws the project's memories as a star field in one page, `memory-graph.html` beside brain.yaml, and prints where it wrote it with the counts: memories, entities and links by type. `--open` opens it in the system browser. Every session end writes it again; `session: {graph_view: false}` in brain.yaml turns that off. A failure there never stops the close: the reply says `graph: failed: …` and the close marker is still written.
 
 Every fact, decision, correction, pattern and episode is a star, and so is every entity a relation names. The sidebar groups them into topics: a fact's or pattern's heading in `facts.md` or `patterns.md`, and Decisions, Corrections, Episodes and Entities. Four kinds of link join them, each in its own colour:
 
@@ -529,7 +529,7 @@ Every fact, decision, correction, pattern and episode is a star, and so is every
 
 Meaning links need the stored vectors: install `brain-core-mcp[vectors]`, set `stores.vectors` in brain.yaml and run `brain index`. Without them the page is still drawn with the other three kinds, and the command says why the meaning links are missing.
 
-The page holds your memory text in plain form. It is written only into `data/`, which the agent folder's `.gitignore` keeps out of git, and brain-core sends it nowhere. It needs no server: open the file. The viewer is [graphify-constellation](https://github.com/xy-claude/graphify-constellation) (MIT), built on Hindsight's constellation view; its licences are in `src/brain_core/viewer/THIRD_PARTY_NOTICES`.
+The page holds your memory text in plain form. It is written only beside brain.yaml, the agent folder's `.gitignore` keeps it out of git, and brain-core sends it nowhere. It needs no server: open the file. The viewer is [graphify-constellation](https://github.com/xy-claude/graphify-constellation) (MIT), built on Hindsight's constellation view; its licences are in `src/brain_core/viewer/THIRD_PARTY_NOTICES`.
 
 ## Requirements
 

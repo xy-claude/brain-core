@@ -225,14 +225,17 @@ def render_memory_page(graph: MemoryGraph, title: str) -> str:
 
 
 def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
-    """Write ``<data_dir>/graph.html``. The page holds memory text: it stays in data_dir."""
+    """Write ``memory-graph.html`` beside brain.yaml (data_dir with no config path).
+
+    The page holds memory text: the folder's .gitignore keeps it out of git."""
     index = agent.vectors
     try:
         vectors = index.matrix() if index is not None else None
     except ImportError:
         vectors = ([], None)  # the builder checks numpy first and says it is missing
     graph = build_memory_graph(agent.db, vectors=vectors)
-    path = agent.data_dir / "graph.html"
+    folder = agent.config_path.parent if agent.config_path else agent.data_dir
+    path = folder / "memory-graph.html"
     path.write_text(render_memory_page(graph, f"{agent.name} memory"), encoding="utf-8")
     return path, graph
 

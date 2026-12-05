@@ -341,7 +341,7 @@ def graph_cmd(
     """Entity graph. `import` loads a dump, or the legacy Kuzu graph from brain.yaml, into
     brain.db. `migrate` copies brain.db's relations into the vault's relations.md, behind a
     checked backup in data/backups; run again, it adds nothing. `view` writes the project's
-    memories as a constellation page, data/graph.html."""
+    memories as a constellation page, memory-graph.html beside brain.yaml."""
     import subprocess
 
     from brain_core.stores.graph import GraphStore
