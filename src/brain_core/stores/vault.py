@@ -991,14 +991,31 @@ class _Lock:
     and every write then failed.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, wait: float | None = None) -> None:
+        """``wait``: seconds to keep trying, once a second, before TimeoutError; None blocks."""
         key = hashlib.sha256(os.path.abspath(path).encode()).hexdigest()[:24]
         self.path = _lock_dir() / f"{key}.lock"
         self.fd = -1
+        self.wait = wait
 
     def __enter__(self) -> _Lock:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.fd = os.open(self.path, os.O_CREAT | os.O_RDWR)
+        if self.wait is not None:
+            end = time.monotonic() + self.wait
+            while True:
+                try:
+                    if sys.platform == "win32":
+                        msvcrt.locking(self.fd, msvcrt.LK_NBLCK, 1)
+                    else:
+                        fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return self
+                except OSError:
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        os.close(self.fd)
+                        raise TimeoutError(f"held for {self.wait:g} s: {self.path}") from None
+                    time.sleep(min(1.0, left))
         if sys.platform == "win32":
             # shortcut: LK_LOCK retries once a second for 10 s then raises, upgrade to a retry
             # loop if a Windows user ever reports a lock error

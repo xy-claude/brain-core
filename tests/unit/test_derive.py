@@ -610,6 +610,36 @@ def test_a_speechless_tail_moves_the_cursor_to_the_end(tmp_path: Path) -> None:
     assert agent.recent_events(event_type="derive")[0].payload["offset"] == path.stat().st_size
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="flock")
+def test_a_held_lock_ends_the_wait_and_keeps_the_brief(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+    from datetime import date
+
+    from brain_core import cron, derive
+
+    monkeypatch.setenv("BRAIN_EMBED_HOME", str(tmp_path / "embed"))
+    monkeypatch.setattr(derive, "LOCK_WAIT", 0.1)
+    agent = make(tmp_path)
+    session(tmp_path, agent, SAID, at=datetime.now(UTC))
+    lock = _Lock(embed.home() / "derive").path
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX)  # another workspace's run
+    try:
+        fake = Fake()
+        out = run(agent, run=fake, now=datetime.now(UTC))
+        assert out["error"].startswith("another workspace held the model lock for ")
+        assert out["error"].endswith(" minutes; this run is skipped")
+        assert fake.prompts == [] and last_error(agent) == out["error"]
+        with agent:
+            brief = Path(cron.daily(agent, date(2026, 12, 6))["brief"]).read_text("utf-8")
+        assert f"- The last derive run failed: {out['error']}\n" in brief
+    finally:
+        os.close(fd)
+
+
 # ── fixes from the branch review ──────────────────────────────────────────────
 
 
@@ -636,9 +666,9 @@ def test_any_runner_failure_keeps_the_cursor(tmp_path: Path) -> None:
 
 def test_a_lock_held_too_long_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     class Busy:
-        """Windows' lock gives up after 10 s of waiting and raises."""
+        """The lock file cannot be made."""
 
-        def __init__(self, path: Path) -> None:
+        def __init__(self, path: Path, wait: float | None = None) -> None:
             pass
 
         def __enter__(self) -> None:
@@ -652,5 +682,5 @@ def test_a_lock_held_too_long_is_reported(tmp_path: Path, monkeypatch: pytest.Mo
     session(tmp_path, agent, SAID)
     fake = Fake()
     out = run(agent, run=fake, now=NOW)
-    assert out["error"].startswith("another derive run held the machine lock")
+    assert out["error"].startswith("the machine lock could not be taken")
     assert fake.prompts == [] and last_error(agent) == out["error"]

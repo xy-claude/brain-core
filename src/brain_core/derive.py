@@ -48,6 +48,7 @@ KNOWN_JACCARD = 0.6  # token overlap with a held record of the kind: already kno
 QUIET_MINUTES = 30  # a transcript written to more recently is a session still running
 MAX_AGE_DAYS = 14  # a run never reads further back, however long derive was off
 TIMEOUT = 300.0  # seconds one model call may take
+LOCK_WAIT = 1800.0  # seconds a run waits for another workspace's run to free the model
 SECTION = "Derived proposals"
 KINDS = ("fact", "decision", "correction", "pattern")
 _TOOL = ("$ ", "[", "→")  # how the transcript parser starts a tool call or a tool result
@@ -329,9 +330,15 @@ def run(
     # every workspace's daily job starts in the same minute: one model process at a time
     with contextlib.ExitStack() as stack:
         try:
-            stack.enter_context(_Lock(embed.home() / "derive"))
-        except OSError as e:  # Windows stops waiting for a lock after 10 s
-            error = f"another derive run held the machine lock ({e}); the next run tries again"
+            stack.enter_context(_Lock(embed.home() / "derive", wait=LOCK_WAIT))
+        except TimeoutError:
+            error = (
+                f"another workspace held the model lock for {LOCK_WAIT / 60:g} minutes; "
+                "this run is skipped"
+            )
+            return _failed(agent, out, "", error, dry_run)
+        except OSError as e:  # the lock file cannot be made
+            error = f"the machine lock could not be taken ({e}); the next run tries again"
             return _failed(agent, out, "", error, dry_run)
         for path in paths:
             try:
