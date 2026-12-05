@@ -1,0 +1,173 @@
+"""A project's memories as a constellation: its core records as stars, four kinds of link.
+
+Read from the project's own index (brain.db). Every fact, decision, correction, pattern and
+episode is a star, and so is every entity the relations name. Links carry the four types the
+viewer colours: ``semantic`` (nearest stored vectors), ``temporal`` (written the same day),
+``entity`` (relations, and entity names in a record's text) and ``causal`` (supersedes).
+numpy is needed only for the semantic links; without it the rest is still drawn.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from itertools import pairwise
+from typing import TYPE_CHECKING, Literal
+
+from brain_core.storage.db import Database
+
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
+CORE_KINDS: tuple[str, ...] = ("fact", "decision", "correction", "pattern", "episode")
+LinkType = Literal["semantic", "temporal", "entity", "causal"]
+Vectors = tuple[list[str], "NDArray[np.float32] | None"]
+
+_GROUPS = {"decision": "Decisions", "correction": "Corrections", "episode": "Episodes"}
+_MARKS = re.compile(r"\*\*|`|\[\[|\]\]")
+_LABEL = 110  # characters of a star's text shown as its label
+_SHORT = 16  # the short record id record_links holds (see models.py)
+
+
+@dataclass(frozen=True)
+class MemoryNode:
+    id: str
+    label: str
+    kind: str
+    group: str
+    date: str
+    file: str
+
+
+@dataclass(frozen=True)
+class MemoryLink:
+    source: str
+    target: str
+    type: LinkType
+
+
+@dataclass
+class MemoryGraph:
+    nodes: list[MemoryNode]
+    links: list[MemoryLink]
+    notes: list[str] = field(default_factory=list)  # why a link type is missing
+
+
+def build_memory_graph(
+    db: Database,
+    *,
+    vectors: Vectors | None,
+    k: int = 3,
+    floor: float = 0.62,
+    block: int = 512,
+) -> MemoryGraph:
+    """The constellation of the records in ``db``, the same on every run. ``vectors`` is
+    ``VectorIndex.matrix()``, or None when the brain has no vectors store."""
+    nodes: list[MemoryNode] = []
+    texts: dict[str, str] = {}  # record star -> its whole text, marks removed
+    days: defaultdict[str, list[str]] = defaultdict(list)
+    for row in db.fetchall(
+        "SELECT rid, kind, record FROM records_fts "
+        f"WHERE kind IN ({','.join('?' * len(CORE_KINDS))}) ORDER BY rowid",
+        CORE_KINDS,
+    ):
+        rid, kind = row["rid"], row["kind"]
+        if rid in texts:
+            continue  # the same record indexed twice
+        d = json.loads(row["record"])
+        text = _MARKS.sub("", d.get("text") or "").strip()
+        domain = (d.get("domain") or "").strip()
+        group = _GROUPS.get(kind) or (
+            domain if domain and "YYYY" not in domain else f"{kind.title()}s"
+        )
+        day = str(d.get("date") or "")
+        label = text[:_LABEL] + ("…" if len(text) > _LABEL else "")
+        file = str(d.get("path") or "").rsplit("/", 1)[-1]
+        nodes.append(MemoryNode(rid, label, kind, group, day, file))
+        texts[rid] = text
+        if day:
+            days[day].append(rid)
+
+    links: set[tuple[str, str, LinkType]] = set()
+
+    def link(a: str, b: str, kind: LinkType) -> None:
+        if a != b:
+            links.add((min(a, b), max(a, b), kind))
+
+    notes: list[str] = []
+    near, why = _nearest(vectors, list(texts), k, floor, block)
+    if why:
+        notes.append(f"semantic: skipped, {why}")
+    for a, b in near:
+        link(a, b, "semantic")
+
+    for same_day in days.values():
+        for a, b in pairwise(same_day):
+            link(a, b, "temporal")
+
+    def clean(name: str) -> str:
+        return name.replace("[[", "").replace("]]", "").strip()
+
+    rels = [
+        (clean(r["subject"]), clean(r["object"]))
+        for r in db.fetchall("SELECT subject, object FROM relations ORDER BY rowid")
+    ]
+    entities = sorted({e for pair in rels for e in pair if e})
+    nodes += [MemoryNode(f"ent:{e}", e, "entity", "Entities", "", "relations.md") for e in entities]
+    for s, o in rels:
+        if s and o:
+            link(f"ent:{s}", f"ent:{o}", "entity")
+    # a short name ("API") would match too much text; "atlas-v2" is not "Atlas"
+    named = [
+        (e, re.compile(rf"(?<![\w-]){re.escape(e)}(?![\w-])", re.IGNORECASE))
+        for e in entities
+        if len(e) >= 4
+    ]
+    for rid, text in texts.items():
+        for e, pattern in named:
+            if pattern.search(text):
+                link(rid, f"ent:{e}", "entity")
+
+    short: dict[str, str] = {}
+    for rid in texts:
+        short.setdefault(rid[:_SHORT], rid)
+    for r in db.fetchall("SELECT new_rid, old_rid FROM record_links"):
+        new, old = short.get(r["new_rid"]), short.get(r["old_rid"])
+        if new and old:  # a row naming no current record is history, not a star
+            link(new, old, "causal")
+
+    return MemoryGraph(nodes, [MemoryLink(a, b, t) for a, b, t in sorted(links)], notes)
+
+
+def _nearest(
+    vectors: Vectors | None, stars: list[str], k: int, floor: float, block: int
+) -> tuple[list[tuple[str, str]], str]:
+    """Each star to its ``k`` nearest stars by cosine, kept at or above ``floor``; or why
+    none were looked for. ``block`` rows at a time, so a large brain stays in bounded memory."""
+    if vectors is None:
+        return [], "no vectors store"
+    try:
+        import numpy as np
+    except ImportError:
+        return [], "numpy not installed (brain-core-mcp[vectors])"
+    ids, matrix = vectors
+    if matrix is None:
+        return [], "no stored vectors"
+    at = {rid: i for i, rid in enumerate(ids)}
+    keep = [s for s in stars if s in at]  # only stars: a note's vector is no one's neighbour
+    if not keep:
+        return [], ""
+    m = matrix[[at[s] for s in keep]].astype(np.float32)
+    m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
+    out: list[tuple[str, str]] = []
+    for start in range(0, len(keep), block):
+        sims = m[start : start + block] @ m.T
+        rows = np.arange(sims.shape[0])
+        sims[rows, rows + start] = -np.inf  # not its own neighbour
+        best = np.argsort(-sims, axis=1, kind="stable")[:, :k]
+        for r, cols in enumerate(best):
+            out += [(keep[start + r], keep[int(j)]) for j in cols if sims[r, j] >= floor]
+    return out, ""

@@ -1,0 +1,200 @@
+"""The memory constellation: core records as stars, four link types between them."""
+
+from __future__ import annotations
+
+import json
+import struct
+import sys
+from pathlib import Path
+
+import pytest
+
+from brain_core.embed import FakeEmbedder
+from brain_core.graph_view import MemoryGraph, build_memory_graph
+from brain_core.remember import brain_remember
+from brain_core.storage import Database
+from brain_core.stores import VaultStore
+from brain_core.stores.index import RecordIndex
+from brain_core.stores.vectors import VectorIndex
+
+
+def add(
+    db: Database,
+    rid: str,
+    kind: str,
+    text: str,
+    *,
+    date: str = "2026-01-02",
+    domain: str = "",
+    path: str = "facts.md",
+) -> None:
+    record = {"id": rid, "kind": kind, "text": text, "date": date, "domain": domain, "path": path}
+    db.execute(
+        "INSERT INTO records_fts (body, keys, store, kind, path, rid, record) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (text, "", "vault", kind, path, rid, json.dumps(record)),
+    )
+
+
+def vec(db: Database, rid: str, v: tuple[float, ...], model: str = "m") -> None:
+    db.execute(
+        "INSERT INTO record_vectors (record_id, model, dim, text_hash, vec) VALUES (?, ?, ?, ?, ?)",
+        (rid, model, len(v), "h", struct.pack(f"<{len(v)}f", *v)),
+    )
+
+
+def relation(db: Database, s: str, p: str, o: str) -> None:
+    db.execute(
+        "INSERT INTO relations (id, subject, predicate, object) VALUES (?, ?, ?, ?)",
+        (f"{s}{p}{o}", s, p, o),
+    )
+
+
+def pairs(g: MemoryGraph, kind: str) -> set[tuple[str, str]]:
+    out: set[tuple[str, str]] = set()
+    for link in g.links:
+        if link.type == kind:
+            a, b = sorted((link.source, link.target))
+            out.add((a, b))
+    return out
+
+
+def test_core_kinds_only(db: Database) -> None:
+    add(db, "r1", "fact", "Project Atlas uses SQLite")
+    add(db, "r2", "note", "Reviewed the export")
+    add(db, "r3", "knowledge", "SQLite has WAL mode")
+    g = build_memory_graph(db, vectors=None)
+    assert [(n.id, n.kind) for n in g.nodes] == [("r1", "fact")]
+
+
+def test_groups_and_labels(db: Database) -> None:
+    add(db, "d1", "decision", "Keep one database per tenant", path="decisions_log.md")
+    add(db, "f1", "fact", "Atlas stores rows in SQLite", domain="storage")
+    add(db, "f2", "fact", "Atlas ships weekly", domain="YYYY-MM-DD — Title")
+    add(db, "f3", "fact", "x" * 150)
+    add(db, "f4", "fact", "**bold** and [[Atlas]] use `code`")
+    nodes = {n.id: n for n in build_memory_graph(db, vectors=None).nodes}
+    assert nodes["d1"].group == "Decisions"
+    assert nodes["f1"].group == "storage"
+    assert nodes["f2"].group == "Facts"
+    assert len(nodes["f3"].label) == 111 and nodes["f3"].label.endswith("…")
+    assert nodes["f4"].label == "bold and Atlas use code"
+    assert (nodes["d1"].kind, nodes["d1"].file, nodes["d1"].date) == (
+        "decision",
+        "decisions_log.md",
+        "2026-01-02",
+    )
+
+
+def test_semantic_links(db: Database) -> None:
+    for rid, v in [
+        ("r1", (1.0, 0.0)),
+        ("r2", (0.99, 0.1)),
+        ("r3", (0.0, 1.0)),
+        ("r4", (0.1, 0.99)),
+    ]:
+        add(db, rid, "fact", f"memory {rid}", date=f"2026-01-0{rid[1]}")
+        vec(db, rid, v)
+    # a session note nearer to r1 and r2 than they are to each other: not a star, not a neighbour
+    add(db, "n1", "note", "a session note", date="2026-02-01")
+    vec(db, "n1", (1.0, 0.05))
+    g = build_memory_graph(db, vectors=VectorIndex(db, FakeEmbedder("m")).matrix(), k=1)
+    assert pairs(g, "semantic") == {("r1", "r2"), ("r3", "r4")}
+    assert g.notes == []
+
+
+def test_other_model_vectors_ignored(db: Database) -> None:
+    add(db, "r1", "fact", "one")
+    add(db, "r2", "fact", "two")
+    vec(db, "r1", (1.0, 0.0), model="m")
+    vec(db, "r2", (1.0, 0.0), model="other")
+    ids, matrix = VectorIndex(db, FakeEmbedder("m")).matrix()
+    assert ids == ["r1"]
+    assert matrix is not None and matrix.shape == (1, 2)
+
+
+def test_no_vectors_store_skips_semantic(db: Database) -> None:
+    add(db, "r1", "fact", "one")
+    add(db, "r2", "fact", "two")
+    g = build_memory_graph(db, vectors=None)
+    assert pairs(g, "semantic") == set()
+    assert g.notes == ["semantic: skipped, no vectors store"]
+
+
+def test_numpy_missing_skips_semantic(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    add(db, "r1", "fact", "Atlas moved to SQLite")
+    add(db, "r2", "fact", "Atlas moved again")
+    vec(db, "r1", (1.0, 0.0))
+    vec(db, "r2", (1.0, 0.0))
+    relation(db, "[[Atlas]]", "uses", "[[SQLite]]")
+    vectors = VectorIndex(db, FakeEmbedder("m")).matrix()
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    g = build_memory_graph(db, vectors=vectors)
+    assert pairs(g, "semantic") == set()
+    assert len(g.notes) == 1 and "brain-core-mcp[vectors]" in g.notes[0]
+    assert pairs(g, "temporal") == {("r1", "r2")}
+    assert ("ent:Atlas", "ent:SQLite") in pairs(g, "entity")
+
+
+def test_written_through_remember(tmp_path: Path, db: Database) -> None:
+    vault = VaultStore(tmp_path / "vault", owner="atlas", index=RecordIndex(db))
+    brain_remember([vault], "Project Atlas uses SQLite", "fact")
+    vault.read("fact", "atlas")  # a search brings the index in line with the files
+    g = build_memory_graph(db, vectors=None)
+    assert [n.label for n in g.nodes if n.kind == "fact"] == ["Project Atlas uses SQLite"]
+
+
+def test_knn_crosses_block_boundaries(db: Database) -> None:
+    for i, v in enumerate([(1.0, 0.0), (0.98, 0.2), (0.9, 0.44), (0.2, 0.98), (0.0, 1.0)]):
+        add(db, f"r{i}", "fact", f"memory {i}", date=f"2026-01-0{i + 1}")
+        vec(db, f"r{i}", v)
+    vectors = VectorIndex(db, FakeEmbedder("m")).matrix()
+    small = build_memory_graph(db, vectors=vectors, block=2)
+    whole = build_memory_graph(db, vectors=vectors, block=512)
+    assert pairs(small, "semantic") == pairs(whole, "semantic") != set()
+
+
+def test_temporal_chain(db: Database) -> None:
+    add(db, "r1", "fact", "one", date="2026-01-02")
+    add(db, "r2", "fact", "two", date="2026-01-02")
+    add(db, "r3", "decision", "three", date="2026-01-02")
+    add(db, "r4", "fact", "four", date="2026-01-03")
+    assert pairs(build_memory_graph(db, vectors=None), "temporal") == {("r1", "r2"), ("r2", "r3")}
+
+
+def test_entity_links(db: Database) -> None:
+    relation(db, "[[Atlas]]", "uses", "[[SQLite]]")
+    relation(db, "[[API]]", "serves", "[[Atlas]]")
+    add(db, "f1", "fact", "Atlas moved to SQLite behind the API")
+    add(db, "f2", "fact", "Deploy atlas-v2 on Friday", date="2026-01-03")
+    g = build_memory_graph(db, vectors=None)
+    stars = {n.id: n for n in g.nodes}
+    assert {"ent:Atlas", "ent:SQLite", "ent:API"} <= stars.keys()
+    assert stars["ent:Atlas"].group == "Entities" and stars["ent:Atlas"].label == "Atlas"
+    assert pairs(g, "entity") == {
+        ("ent:Atlas", "ent:SQLite"),
+        ("ent:API", "ent:Atlas"),
+        ("ent:Atlas", "f1"),
+        ("ent:SQLite", "f1"),
+    }
+
+
+def test_causal_links_resolve_only(db: Database) -> None:
+    new, old = "a" * 16 + "1111", "b" * 16 + "2222"
+    add(db, new, "fact", "Atlas uses Postgres", date="2026-01-03")
+    add(db, old, "fact", "Atlas uses SQLite")
+    for n, o, kind in [(new[:16], old[:16], "supersedes"), (new[:16], "c" * 16, "was")]:
+        db.execute(
+            "INSERT INTO record_links (new_rid, old_rid, kind, line_occ) VALUES (?, ?, ?, ?)",
+            (n, o, kind, "x"),
+        )
+    assert pairs(build_memory_graph(db, vectors=None), "causal") == {(new, old)}
+
+
+def test_empty_brain(db: Database) -> None:
+    g = build_memory_graph(db, vectors=None)
+    assert (g.nodes, g.links) == ([], [])
+    # a vectors store with nothing in it yet is not "no vectors store"
+    g = build_memory_graph(db, vectors=([], None))
+    assert (g.nodes, g.links) == ([], [])
+    assert g.notes == ["semantic: skipped, no stored vectors"]

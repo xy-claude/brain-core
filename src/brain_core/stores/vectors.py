@@ -14,12 +14,16 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from brain_core.embed import Embedder, EmbedUnavailable
 from brain_core.storage.db import Database
 from brain_core.stores.base import Record, full_text
 from brain_core.stores.index import stored
+
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
 
 BATCH = 16
 RECALL_FILL = 16  # records a recall, or a save while the worker is up, embeds first
@@ -137,6 +141,12 @@ class VectorIndex:
             else None
         )
         self._have = have
+
+    def matrix(self) -> tuple[list[str], NDArray[np.float32] | None]:
+        """The stored vectors of this model and their record ids, as a search reads them.
+        Embeds nothing, so no worker starts. Raises ImportError when numpy is missing."""
+        self._load()
+        return self._ids, self._matrix
 
     def search(self, query: str, limit: int) -> list[tuple[Record, str, float]]:
         """The ``limit`` records nearest in meaning to ``query``: (record, its store, cosine).
