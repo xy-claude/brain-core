@@ -442,7 +442,8 @@ def test_dry_run_stages_nothing_and_logs_nothing(tmp_path: Path) -> None:
     failed = run(agent, run=Fake(error="boom"), dry_run=True, now=LATER)
     assert failed["error"] == "boom"
     assert (inbox.read_bytes() if inbox.exists() else None) == held
-    assert [events(agent, k) for k in ("dream", "dream_staged", "dream_error")] == [0, 0, 0]
+    kinds = ("dream", "dream_staged", "dream_error", "dream_sent")
+    assert [events(agent, k) for k in kinds] == [0, 0, 0, 0]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="flock")
@@ -495,3 +496,58 @@ def test_no_test_reaches_a_real_model(tmp_path: Path) -> None:
     related(agent)
     with pytest.raises(AssertionError, match=r"dream\.runner_for"):
         run(agent, now=LATER)
+
+
+# ── fixes from the branch review ──────────────────────────────────────────────
+
+
+def test_groups_past_the_cap_wait_for_the_next_runs(tmp_path: Path) -> None:
+    agent = make(tmp_path, {"calls": 1})
+    related(agent, TOPICS)
+    fake = Fake()
+    for week in range(3):  # the first run has no earlier dream to hold
+        assert run(agent, run=fake, now=LATER + timedelta(days=7 * week))["groups"] == 1
+    assert len(set(fake.prompts)) == 3
+    out = run(agent, run=fake, now=LATER + timedelta(days=21))
+    assert out["skipped"] == "0 new records since the last dream (min_new 1)"
+    assert len(fake.prompts) == 3
+
+
+def test_a_capped_run_still_clears_the_last_error(tmp_path: Path) -> None:
+    agent = make(tmp_path, {"calls": 1})
+    related(agent, TOPICS)
+    run(agent, run=Fake(error="boom"), now=LATER)
+    assert last_error(agent) == "boom"
+    run(agent, run=Fake(), now=LATER)  # two groups still wait
+    assert last_error(agent) is None
+
+
+def test_a_group_that_lost_a_line_is_not_sent_again(tmp_path: Path) -> None:
+    agent = make(tmp_path, {"calls": 1})
+    deploy = [fact(agent, f"The deploy window is {d} afternoon", ago(n)) for d, n in DAYS]
+    related(agent, [TOPICS[1]])
+    fake = Fake()
+    run(agent, run=fake, now=LATER)  # the largest group: the three deploy lines
+    vault_of(agent)._note_meta(deploy[0], TODAY, {"retired": "replaced"})
+    run(agent, run=fake, now=LATER)
+    assert "deploy" in fake.prompts[0] and "coffee" in fake.prompts[1]
+
+
+DAYS = [("Friday", 30), ("Thursday", 20), ("Monday", 2)]
+
+
+def test_a_failed_group_is_the_one_sent_again(tmp_path: Path) -> None:
+    agent = make(tmp_path, {"calls": 2})
+    related(agent, TOPICS[:2])
+    asked: list[str] = []
+
+    def flaky(system: str, text: str) -> str:
+        asked.append(text)
+        if len(asked) == 2:
+            raise models.RunnerError("boom")
+        return "{}"
+
+    run(agent, run=flaky, now=LATER)
+    good = Fake()
+    run(agent, run=good, now=LATER)
+    assert good.prompts == [asked[1]]

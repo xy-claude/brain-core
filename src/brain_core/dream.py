@@ -300,9 +300,11 @@ def run(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Send the groups that hold something new since the last dream (at most ``dream.calls``,
-    largest first) to the model and stage the proposals that hold. One model run at a time per
-    machine. ``dry_run``: the lines are returned instead of staged, and no event is written. A
-    failed call ends the run without a ``dream`` event, so the next run sends the groups again."""
+    largest first) to the model and stage the proposals that hold. A group sent is not sent
+    again until a new line joins it, and the groups past the cap go in the next runs. One model
+    run at a time per machine. ``dry_run``: the lines are returned instead of staged, and no
+    event is written. A failed call ends the run without a ``dream`` event, so the next run
+    sends the groups not yet sent."""
     out: dict[str, Any] = {
         "groups": 0,
         "staged": 0,
@@ -318,7 +320,8 @@ def run(
         return out
     now = now or datetime.now(UTC)
     last = agent.recent_events(event_type="dream", limit=1)
-    since = datetime.fromisoformat(str(last[0].payload["at"])) if last else None
+    at = last[0].payload.get("at") if last else None
+    since = datetime.fromisoformat(str(at)) if at else None
     every = items(agent, vault)
     new = sum(is_new(i, since) for i in every)
     if new < cfg.min_new:
@@ -329,7 +332,18 @@ def run(
         vectors = index.matrix() if index is not None else None
     except ImportError:
         vectors = ([], None)  # _nearest checks numpy first and says it is missing
-    sent = groups(every, vectors, since)[: cfg.calls]
+    done = [
+        set(json.loads(r[0]))
+        for r in agent.db.fetchall(
+            "SELECT json_extract(payload, '$.ids') FROM events WHERE event_type = 'dream_sent'"
+        )
+        if r[0]
+    ]
+    # a group inside one already sent (a line since retired) holds nothing the model has not read
+    todo = [
+        g for g in groups(every, vectors, since) if not any({i.id for i in g} <= d for d in done)
+    ]
+    sent = todo[: cfg.calls]
     patterns = [i for i in every if i.kind == "pattern"]
     day = now.astimezone().date().isoformat()
     ask = run
@@ -356,8 +370,11 @@ def run(
                 out["lines"] += [p.line() for p in _fresh(agent, kept)]
             else:
                 out["staged"] += stage(agent, vault, kept)
+                agent.log_event("dream_sent", {"ids": [i.id for i in group]})
     if not dry_run:
-        agent.log_event("dream", {"at": now.isoformat()})
+        # groups past the cap wait: what was new stays new until every group holding it is sent
+        held = since if len(todo) > len(sent) else now
+        agent.log_event("dream", {"at": held.isoformat() if held else None})
     return out
 
 
