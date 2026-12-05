@@ -12,17 +12,20 @@ from __future__ import annotations
 import html
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from importlib.resources import files
 from itertools import pairwise
-from typing import TYPE_CHECKING, Literal
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, get_args
 
 from brain_core.storage.db import Database
 
 if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
+
+    from brain_core.agent import Agent
 
 CORE_KINDS: tuple[str, ...] = ("fact", "decision", "correction", "pattern", "episode")
 LinkType = Literal["semantic", "temporal", "entity", "causal"]
@@ -218,4 +221,27 @@ def render_memory_page(graph: MemoryGraph, title: str) -> str:
         '<body><div id="root"></div>'
         f'<script id="graphify-data" type="application/json">{data}</script>'
         f"<script>{js}</script></body></html>"
+    )
+
+
+def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
+    """Write ``<data_dir>/graph.html``. The page holds memory text: it stays in data_dir."""
+    index = agent.vectors
+    try:
+        vectors = index.matrix() if index is not None else None
+    except ImportError:
+        vectors = ([], None)  # the builder checks numpy first and says it is missing
+    graph = build_memory_graph(agent.db, vectors=vectors)
+    path = agent.data_dir / "graph.html"
+    path.write_text(render_memory_page(graph, f"{agent.name} memory"), encoding="utf-8")
+    return path, graph
+
+
+def summary_line(path: Path, graph: MemoryGraph) -> str:
+    entities = sum(n.kind == "entity" for n in graph.nodes)
+    count = Counter(e.type for e in graph.links)
+    types = ", ".join(f"{t} {count[t]}" for t in get_args(LinkType) if count[t])
+    return (
+        f"wrote {path}: {len(graph.nodes) - entities} memories, {entities} entities, "
+        f"{len(graph.links)} links" + (f" ({types})" if types else "")
     )

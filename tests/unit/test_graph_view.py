@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
+from brain_core import Agent
+from brain_core.cli.main import app
 from brain_core.embed import FakeEmbedder
 from brain_core.graph_view import (
     MemoryGraph,
@@ -266,3 +269,37 @@ def test_viewer_asset_inlined() -> None:
     assert len(js) > 1000
     page = render_memory_page(MemoryGraph([], []), "t")
     assert re.sub(r"</script", r"<\\/script", js, flags=re.IGNORECASE) in page
+
+
+def two_facts(tmp_path: Path) -> tuple[Path, Path]:
+    """A brain.yaml with a vault holding two facts of one day, and its data folder."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    cfg = tmp_path / "brain.yaml"
+    cfg.write_text(f"name: T\nstores:\n  vault: {vault}\n")
+    with Agent.from_config(cfg) as agent:
+        agent.brain_remember("Project Atlas uses SQLite", "fact")
+        agent.brain_remember("Release notes go out on Fridays", "fact")
+        return cfg, agent.data_dir
+
+
+def test_cli_graph_view(tmp_path: Path) -> None:
+    cfg, data = two_facts(tmp_path)
+    r = CliRunner().invoke(app, ["graph", "view", str(cfg)])
+    assert r.exit_code == 0, r.output
+    page = data / "graph.html"
+    assert page.exists()
+    assert r.output.splitlines() == [
+        f"wrote {page}: 2 memories, 0 entities, 1 links (temporal 1)",
+        "semantic: skipped, no vectors store",
+    ]
+
+
+def test_cli_graph_view_without_numpy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg, data = two_facts(tmp_path)
+    cfg.write_text(cfg.read_text() + "  vectors: {model: m}\n")  # a vectors store, no numpy
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    r = CliRunner().invoke(app, ["graph", "view", str(cfg)])
+    assert r.exit_code == 0, r.output
+    assert (data / "graph.html").exists()
+    assert "semantic: skipped, numpy not installed (brain-core-mcp[vectors])" in r.output

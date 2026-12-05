@@ -329,15 +329,19 @@ def hindsight_cmd(
 
 @app.command("graph")
 def graph_cmd(
-    action: Annotated[str, typer.Argument(help="import | stats | migrate")],
+    action: Annotated[str, typer.Argument(help="import | stats | migrate | view")],
     path: Annotated[Path, typer.Argument(help="Agent directory or brain.yaml.")] = Path(),
     dump: Annotated[
         Path | None, typer.Option("--dump", help="File in `S —[p]→ O  (YYYY-MM-DD)` format.")
     ] = None,
+    open_page: Annotated[
+        bool, typer.Option("--open", help="With view: open the page in the system browser.")
+    ] = False,
 ) -> None:
     """Entity graph. `import` loads a dump, or the legacy Kuzu graph from brain.yaml, into
     brain.db. `migrate` copies brain.db's relations into the vault's relations.md, behind a
-    checked backup in data/backups; run again, it adds nothing."""
+    checked backup in data/backups; run again, it adds nothing. `view` writes the project's
+    memories as a constellation page, data/graph.html."""
     import subprocess
 
     from brain_core.stores.graph import GraphStore
@@ -346,6 +350,18 @@ def graph_cmd(
         g = GraphStore(agent.db)
         if action == "stats":
             typer.echo(g.health()[1])
+            return
+        if action == "view":
+            import webbrowser
+
+            from brain_core.graph_view import summary_line, write_memory_page
+
+            page, graph = write_memory_page(agent)
+            typer.echo(summary_line(page, graph))
+            for note in graph.notes:
+                typer.echo(note)
+            if open_page:
+                webbrowser.open(page.as_uri())
             return
         if action == "migrate":
             from brain_core.stores.graph import migrate_relations
@@ -376,7 +392,7 @@ def graph_cmd(
                 raise typer.Exit(code=1)
             return
         if action != "import":
-            typer.echo("action must be import | stats | migrate", err=True)
+            typer.echo("action must be import | stats | migrate | view", err=True)
             raise typer.Exit(code=1)
         if dump is not None:
             text = dump.read_text(encoding="utf-8")
