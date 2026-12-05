@@ -708,3 +708,12 @@ def test_cli_dream_failure_exits_non_zero(tmp_path: Path, monkeypatch: pytest.Mo
     r = runner.invoke(app, ["dream", "--path", str(tmp_path / "atlas")])
     assert r.exit_code == 1
     assert "dream failed: no claude" in r.output
+
+
+def test_cli_weekly_prints_the_dream(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_dream import PATTERN, Fake
+
+    _dream_cli(tmp_path, monkeypatch, Fake(PATTERN))
+    r = runner.invoke(app, ["weekly", str(tmp_path / "atlas")])
+    assert r.exit_code == 0, r.output
+    assert "dream: 1 group(s), 1 staged\n" in r.output

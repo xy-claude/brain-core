@@ -201,8 +201,8 @@ class DreamConfig(BaseModel):
 
     runner: Literal["api", "claude"] = "api"  # as for `models`
     model: str = "claude-haiku-5-5"
-    calls: int = 4  # groups sent per run
-    min_new: int = 20  # new records since the last dream before a run calls the model
+    calls: int = Field(4, ge=1)  # groups sent per run
+    min_new: int = Field(20, ge=0)  # new records since the last dream before a run calls the model
 
 
 class StatusConfig(BaseModel):

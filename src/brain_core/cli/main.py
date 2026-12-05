@@ -188,7 +188,7 @@ def daily_cmd(
 def weekly_cmd(
     path: Annotated[Path, typer.Argument(help="Agent directory or brain.yaml.")] = Path(),
 ) -> None:
-    """Tier 2 cron: archive sessions older than 30 days, refresh Hindsight mental models."""
+    """Tier 2 cron: archive sessions older than 30 days, refresh Hindsight mental models, dream."""
     from brain_core.cron import weekly
 
     with _open(path) as agent:
@@ -197,6 +197,16 @@ def weekly_cmd(
     typer.echo(f"mental models: {out['mental_models']}")
     for n, line in out.get("models", {}).items():
         typer.echo(f"model {n}: {line}")
+    d = out.get("dream", "off")
+    if isinstance(d, dict):
+        d = (
+            f"failed: {d['error']}"
+            if d.get("error")
+            else f"skipped: {d['skipped']}"
+            if d.get("skipped")
+            else f"{d['groups']} group(s), {d['staged']} staged"
+        )
+    typer.echo(f"dream: {d}")
 
 
 @app.command("cron")

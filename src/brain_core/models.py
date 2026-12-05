@@ -63,9 +63,9 @@ LOCK_WAIT = 1800.0  # seconds a run waits for another workspace's run to free th
 
 
 def llm_lock() -> _Lock:
-    """The machine lock a model run holds: the daily and weekly jobs of every workspace start
-    in the same minute, and one model process runs at a time. Waiting longer than LOCK_WAIT
-    raises TimeoutError."""
+    """The machine lock ``brain derive`` and ``brain dream`` hold while they call a model: the
+    daily and weekly jobs of every workspace start in the same minute. Waiting longer than
+    LOCK_WAIT raises TimeoutError."""
     return _Lock(embed.home() / "derive", wait=LOCK_WAIT)  # the file derive's first build locked
 
 

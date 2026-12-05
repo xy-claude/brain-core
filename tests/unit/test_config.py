@@ -132,3 +132,9 @@ def test_dream_block_takes_its_defaults() -> None:
 def test_dream_block_refuses_unknown_keys() -> None:
     with pytest.raises(ValidationError):
         BrainConfig.model_validate({"name": "a", "dream": {"weekly": True}})
+
+
+@pytest.mark.parametrize("bad", [{"calls": 0}, {"calls": -1}, {"min_new": -1}])
+def test_dream_block_refuses_counts_below_their_floor(bad: dict[str, int]) -> None:
+    with pytest.raises(ValidationError):
+        BrainConfig.model_validate({"name": "a", "dream": bad})
