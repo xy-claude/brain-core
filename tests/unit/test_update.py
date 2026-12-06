@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 from datetime import date
 from pathlib import Path
 
@@ -84,7 +85,55 @@ def test_no_notice_when_current_offline_or_switched_off(
 def test_latest_survives_an_unreachable_pypi(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.undo()  # the real function, not the conftest stand-in
     monkeypatch.setattr(update, "PYPI", "http://127.0.0.1:1/nothing")
+    monkeypatch.setattr(update, "SIMPLE", "http://127.0.0.1:1/nothing")
     assert update.latest(timeout=1) is None
+
+
+def pypi(summary: str | None, files: list[dict[str, object]] | None) -> object:
+    """A stand-in for ``update._get``: the JSON API's answer and the simple index's files; None
+    is a source that cannot be reached."""
+
+    def get(url: str, timeout: float, accept: str = "application/json") -> object:
+        if url == update.PYPI and summary is not None:
+            return {"info": {"version": summary}}
+        if url == update.SIMPLE and files is not None:
+            assert accept == "application/vnd.pypi.simple.v1+json"
+            return {"files": files}
+        raise urllib.error.URLError("unreachable")
+
+    return get
+
+
+def files(*versions: str, yanked: str = "") -> list[dict[str, object]]:
+    return [
+        {"filename": f"brain_core_mcp-{v}{end}", "yanked": v == yanked and "broken build"}
+        for v in versions
+        for end in ("-py3-none-any.whl", ".tar.gz")
+    ]
+
+
+def test_a_stale_source_does_not_hide_a_newer_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    # each copy is cached apart and can lag a release by minutes (seen 2026-12-06)
+    monkeypatch.undo()
+    monkeypatch.setattr(update, "_get", pypi("0.21.0", files("0.20.1", "0.21.0", "0.22.0")))
+    assert update.latest() == "0.22.0"
+    monkeypatch.setattr(update, "_get", pypi("0.22.0", files("0.20.1", "0.21.0")))
+    assert update.latest() == "0.22.0"
+    monkeypatch.setattr(update, "_get", pypi(None, files("0.21.0", "0.22.0")))
+    assert update.latest() == "0.22.0"  # one source down: the other answers
+    monkeypatch.setattr(update, "_get", pypi("0.22.0", None))
+    assert update.latest() == "0.22.0"
+    monkeypatch.setattr(update, "_get", pypi(None, None))
+    assert update.latest() is None
+
+
+def test_the_index_counts_only_releases_with_a_file_to_install(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.undo()
+    index = files("0.21.0", "0.22.0", yanked="0.22.0") + files("0.23.0rc1") + [{"filename": "x"}]
+    monkeypatch.setattr(update, "_get", pypi("0.20.0", index))
+    assert update.latest() == "0.21.0"  # 0.22.0 was yanked, 0.23.0rc1 is a pre-release
 
 
 def test_session_start_carries_the_notice_and_the_rule_passes_it_on(tmp_path: Path) -> None:

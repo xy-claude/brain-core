@@ -178,10 +178,10 @@ update     brain-core 0.4.25 is available (this is 0.4.23). Update: `brain updat
 A `brain` too old to have `brain update` takes this line instead (`uv tool list --show-extras --show-python` shows your extras and Python; leave out `[vectors]` if you have none):
 
 ```
-uv tool install 'brain-core-mcp[vectors]==0.4.25' --python 3.12 --upgrade-package brain-core-mcp
+uv tool install 'brain-core-mcp[vectors]==0.4.25' --python 3.12 --upgrade-package brain-core-mcp --refresh-package brain-core-mcp
 ```
 
-Never add `--force`: it installs the package without the extras it had, and recall falls back to keywords. `uv tool upgrade` leaves a pinned version where it is. The daily request sends nothing about you or your memory; it only reads the version number. To stop it, set `update_check: false` under `cron:` in `brain.yaml`.
+Never add `--force`: it installs the package without the extras it had, and recall falls back to keywords. `uv tool upgrade` leaves a pinned version where it is. `--refresh-package` (which `--upgrade-package` implies) has uv ask PyPI's index again instead of trusting its own copy. A release a few minutes old can still be missing from PyPI's index for some minutes more: when uv answers "no version of brain-core-mcp[vectors]==…", run the line again a little later. The daily request sends nothing about you or your memory; it only reads the version number. To stop it, set `update_check: false` under `cron:` in `brain.yaml`.
 
 An update replaces the program, not the files in your agent folder. When a release changes a rule, a hook or a setting in the template, the changelog says what to copy.
 

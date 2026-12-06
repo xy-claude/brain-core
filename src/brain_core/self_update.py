@@ -5,7 +5,12 @@ What it keeps from ``uv-receipt.toml``: the extras (``--force`` once dropped ``[
 every recall fell back to keywords), what was installed with it (``--with``), the Python, and a
 pin, moved to the new version (``uv tool upgrade`` leaves a pin where it is). It never passes
 ``--force``: a changed requirement replaces the package in place, and ``--upgrade-package``
-lets only brain-core move, so torch stays.
+lets only brain-core move, so torch stays. ``--refresh-package`` says outright what
+``--upgrade-package`` already implies (uv 0.11: both revalidate uv's cached copy of the index):
+without either, uv trusts that copy as long as the index's ``max-age=600`` allows, and a release
+minutes old is not in it. The git/folder line has no ``--upgrade-package``, so there the flag
+does the work. The restore line goes without it: the version it puts back is in the cached copy
+already, so it works offline.
 
 Prior art: ``uv self update --dry-run`` and ``gh extension upgrade --dry-run`` show before
 they act; ``claude update`` leaves an install it did not make to what made it; ``pipx
@@ -199,6 +204,7 @@ def plan(
     where = source(r.main) or next((source(o) for o in r.others if source(o)), "")
     if where:
         move = ["uv", "tool", "install", requirement(r.main, f"=={latest}"), *with_, *python]
+        move += ["--refresh-package", PACKAGE]
         return refuse(
             f"brain-core is installed from {where}, and `brain update` moves PyPI installs only. "
             f"To move to the {latest} release on PyPI: {shown(move)}"
@@ -211,7 +217,7 @@ def plan(
     p.new = latest
     p.command = [
         "uv", "tool", "install", requirement(r.main, f"=={latest}" if pinned else None),
-        *with_, *python, "--upgrade-package", PACKAGE,
+        *with_, *python, "--upgrade-package", PACKAGE, "--refresh-package", PACKAGE,
     ]  # fmt: skip
     p.restore = ["uv", "tool", "install", requirement(r.main, f"=={p.old}"), *with_, *python]
     p.checks = tuple(m for x in r.main.get("extras", []) for m in CHECKS.get(x, ()))

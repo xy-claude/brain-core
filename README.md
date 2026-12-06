@@ -37,7 +37,7 @@ The first session starts with an empty memory. Tell the agent about your work: t
 **Updating.** When a new version is out, brain-core says so at the start of a session and in `brain doctor`. `brain update` shows the command that updates your install the way it was made, and `brain update --apply` runs it. A `brain` older than 0.21.0 has no `brain update`: this line moves it to 0.21.0, and `brain update` takes over from there. Match `[vectors]` and the Python version to yours (`uv tool list --show-extras --show-python` shows them):
 
 ```
-uv tool install 'brain-core-mcp[vectors]==0.21.0' --python 3.12 --upgrade-package brain-core-mcp
+uv tool install 'brain-core-mcp[vectors]==0.21.0' --python 3.12 --upgrade-package brain-core-mcp --refresh-package brain-core-mcp
 ```
 
 Every flag, Linux and Windows details, the desktop app and common problems: [Install details](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md).

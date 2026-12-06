@@ -16,6 +16,7 @@ from brain_core.cli.main import app
 
 NEWER = "99.0.0"
 PS = "Win32_Process" if sys.platform == "win32" else "ps -A"  # how the process list is read
+REFRESH = ["--upgrade-package", "brain-core-mcp", "--refresh-package", "brain-core-mcp"]
 PINNED = """[tool]
 requirements = [{ name = "brain-core-mcp", extras = ["vectors"], specifier = "==0.20.0" }]
 python = "3.14"
@@ -106,6 +107,7 @@ def test_a_pin_moves_and_extras_and_python_stay(tmp_path: Path) -> None:
     assert p.command == [
         "uv", "tool", "install", f"brain-core-mcp[vectors]=={NEWER}",
         "--python", "3.14", "--upgrade-package", "brain-core-mcp",
+        "--refresh-package", "brain-core-mcp",
     ]  # fmt: skip
     assert "--force" not in p.command  # --force once dropped [vectors]: recall went to keywords
     assert p.restore == [
@@ -119,7 +121,7 @@ def test_no_pin_stays_unpinned_and_with_entries_are_kept(tmp_path: Path) -> None
     p = plan_for(tmp_path, UNPINNED_WITH)
     assert p.command == [
         "uv", "tool", "install", "brain-core-mcp", "--with", "anthropic>=1.0",
-        "--upgrade-package", "brain-core-mcp",
+        "--upgrade-package", "brain-core-mcp", "--refresh-package", "brain-core-mcp",
     ]  # fmt: skip
     assert p.checks == ()
 
@@ -140,7 +142,7 @@ def test_dry_run_prints_the_command_quoted(tmp_path: Path, monkeypatch: pytest.M
     assert r.output.splitlines() == [
         f"brain-core {__version__} -> {NEWER} on PyPI",
         "installed as: brain-core-mcp[vectors]==0.20.0, Python 3.14",
-        f"would run: {self_update.shown([*command, '--upgrade-package', 'brain-core-mcp'])}",
+        f"would run: {self_update.shown([*command, *REFRESH])}",
         f"then: check that `brain version` says {NEWER} and that torch, sentence_transformers, "
         "numpy import, and stop the embed worker",
         f"1 brain server(s) running (pid 21): each keeps {__version__} until Claude Code or the "
@@ -182,6 +184,7 @@ def test_refusals_change_nothing(tmp_path: Path) -> None:
     p = plan_for(tmp_path / "git", GIT)
     assert "installed from git https://github.com/xy-claude/brain-core?rev=v0.20.0" in p.refusal
     move = ["uv", "tool", "install", f"brain-core-mcp[vectors]=={NEWER}", "--python", "3.12"]
+    move += ["--refresh-package", "brain-core-mcp"]  # a release minutes old is in no cache
     assert self_update.shown(move) in p.refusal  # quoted for the platform's own shell
     assert p.command == []
     assert "PyPI could not be asked" in plan_for(tmp_path / "offline", latest=None).refusal

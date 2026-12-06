@@ -9,12 +9,21 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 PYPI = "https://pypi.org/pypi/brain-core-mcp/json"
+# the index uv installs from (PEP 691). PyPI's CDN caches its copy and the JSON API's apart
+# (served with max-age=600 and 900), and on release days each lagged a new version for some
+# minutes while the other had it; a query string or a no-cache header came back from the same
+# cache (measured 2026-12-06)
+SIMPLE = "https://pypi.org/simple/brain-core-mcp/"
+_FILE = re.compile(r"^brain_core_mcp-(\d+(?:\.\d+)*)(?:-|\.tar\.gz$|\.zip$)")  # no pre-release
+_FAILED = (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError, OSError)
 UPGRADE = "brain update"
 FILE = "update.json"
 
@@ -29,12 +38,38 @@ def _key(version: str) -> tuple[int, ...]:
 
 
 def latest(timeout: float = 5.0) -> str | None:
-    """The newest version on PyPI, or None when PyPI cannot be asked (offline, blocked, slow)."""
+    """The newest version on PyPI, or None when PyPI cannot be asked (offline, blocked, slow):
+    the newer of the JSON API's answer and the simple index's, so a copy that lags a release
+    minutes old does not hide it."""
+    found = [v for v in (_summary(timeout), _index(timeout)) if v and _key(v)]
+    return max(found, key=_key) if found else None
+
+
+def _get(url: str, timeout: float, accept: str = "application/json") -> Any:
+    request = urllib.request.Request(url, headers={"Accept": accept})
+    with urllib.request.urlopen(request, timeout=timeout) as r:
+        return json.loads(r.read().decode())
+
+
+def _summary(timeout: float) -> str | None:
     try:
-        with urllib.request.urlopen(PYPI, timeout=timeout) as r:
-            return str(json.loads(r.read().decode())["info"]["version"])
-    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, OSError):
+        return str(_get(PYPI, timeout)["info"]["version"])
+    except _FAILED:
         return None
+
+
+def _index(timeout: float) -> str | None:
+    """The newest release the simple index lists a file for that is not yanked."""
+    try:
+        files = _get(SIMPLE, timeout, "application/vnd.pypi.simple.v1+json")["files"]
+        versions = {
+            m.group(1)
+            for f in files
+            if not f.get("yanked") and (m := _FILE.match(str(f.get("filename", ""))))
+        }
+    except (*_FAILED, AttributeError):
+        return None
+    return max(versions, key=_key) if versions else None
 
 
 def check(data_dir: Path, today: date) -> str | None:
