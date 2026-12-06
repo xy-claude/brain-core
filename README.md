@@ -9,6 +9,8 @@
 
 **A memory for your Claude Code agent that survives the session.**
 
+brain-core gives your Claude Code agent a memory it owns: Markdown files on your computer, one memory per project, found again by its words, and by its meaning when you add search by meaning.
+
 <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/memory-page.gif" alt="The memory page of a demo project in its fullscreen view: a dark field of stars, one per memory, drifting; then paused, zoomed and panned; then a hover on a fact and on a correction lights up each one's links and shows its text, kind, file and date." width="100%">
 
 Your own memory, drawn by `brain graph view --open`: every memory a star, joined by date, by the names they share and, with vectors on, by meaning.
