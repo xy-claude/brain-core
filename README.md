@@ -132,7 +132,7 @@ Every claim names the file and line it rests on, and a claim that cites nothing 
 
 ## Derive
 
-Memory should not depend on the agent remembering to call `brain_remember`. Add a `derive:` block to `brain.yaml` and `brain daily` has a small model read the sessions since its last run and stage what looks worth keeping in the inbox:
+Memory should not depend on the agent remembering to call `brain_remember`. Add a `derive:` block to `brain.yaml` and `brain daily` has a small model read the sessions since its last run and stage the facts, decisions and corrections worth keeping in the inbox (patterns come from `brain dream`, which reads two or more records):
 
 ```yaml
 derive:
@@ -146,7 +146,7 @@ derive:
 - derive proposal (2026-12-01, transcript c1a27877, said by the user): [decision] Releases ship on Fridays. Quote: "we ship on Fridays". Confirm with brain_remember(kind='decision'), or delete this line
 ```
 
-Each proposal carries a quote that must appear word for word in what the model read, from the speaker it names; an item without one is dropped, so the model cannot invent what was said. A page pasted into a session is part of what was said, though, and can be quoted: that is why nothing is saved until you or the agent confirm the line with `brain_remember`. A deleted line does not come back. What leaves the machine: the user and assistant prose of this project's past sessions, masked for secrets as the transcript index is, goes to Anthropic through the runner the block names. Tool calls and their output are not sent. `brain derive --dry-run` prints what a run would stage.
+Each proposal carries a quote that must appear word for word in what the model read, from the speaker it names; an item without one is dropped, so the model cannot invent what was said. A proposal whose text names a detail its quote lacks (a path, a number, a variable, a file name) is dropped too. A page pasted into a session is part of what was said, though, and can be quoted: that is why nothing is saved until you or the agent confirm the line with `brain_remember`. A deleted line does not come back. What leaves the machine: the user and assistant prose of this project's past sessions, masked for secrets as the transcript index is, goes to Anthropic through the runner the block names. Tool calls and their output are not sent. `brain derive --dry-run` prints what a run would stage.
 
 A run never reads further back than 14 days, however long derive was off. `calls` is 1 to 50 and `backfill_days` 0 to 14. When the call cap stops a run, the daily brief says "Derive reached its call cap; older sessions wait for the next run". The model runs for one workspace at a time: a run waits up to 30 minutes for another workspace's run to free the model lock, then is skipped with an error in the brief.
 
