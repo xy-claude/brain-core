@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-07
+
 ### Removed
 - **Hindsight support.** brain-core no longer writes to Hindsight, asks it on recall (`scope='hindsight'` is gone), backs it up in `brain daily`, installs or manages its service (`brain hindsight` is gone), loads or refreshes the mental models kept in it, or runs the weekly reflection (`knowledge/_reflections.md` is no longer written; an existing one is still read). The capture queue drained at session end goes with it; capture still files notes in the vault. On 75 reworded questions, Hindsight on the recall path found the same 50 as the keyword index, at about 2 s a query against about 45 ms. For search by meaning, use local vectors (`--vectors`). The memory page keeps its viewer, built on Hindsight's constellation view (MIT).
 - `brain adopt` no longer takes `--bank`, `--hindsight-url`, `--mental-model` or `--queue`.
