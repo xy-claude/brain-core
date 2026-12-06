@@ -178,6 +178,54 @@ def test_windows_install_registers_a_logon_entry_and_starts_the_launcher(
                         "-File", out["launcher"]]]  # fmt: skip
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="install.sh is the macOS and Linux installer")
+def test_a_second_install_sh_run_updates_brain_core_the_way_brain_update_does(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
+    for name in ("uv", "node", "claude"):
+        (bin_dir / name).write_text('#!/bin/sh\necho "$(basename "$0") $*" >> "$HOME/calls"\n')
+    # a brain already installed: HAS_UPDATE=2 is one older than 0.21.0, APPLY=1 a refusal
+    (bin_dir / "brain").write_text(
+        '#!/bin/sh\necho "brain $*" >> "$HOME/calls"\n'
+        'case "$1 $2" in\n'
+        '  "update --help") exit "${HAS_UPDATE:-0}";;\n'
+        '  "update --apply") [ "${APPLY:-0}" = 0 ] || echo "refused: another install" >&2;'
+        ' exit "${APPLY:-0}";;\n'
+        "esac\n"
+    )
+    (bin_dir / "uname").write_text("#!/bin/sh\necho Linux\n")
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    calls = tmp_path / "calls"
+
+    def rerun(**env: str) -> tuple[subprocess.CompletedProcess[str], str]:
+        calls.unlink(missing_ok=True)
+        r = subprocess.run(
+            [BASH, str(ROOT / "install.sh"), "--agent", "Atlas", "--lite"],
+            env={"HOME": str(tmp_path), "PATH": f"{bin_dir}:/usr/bin:/bin", **env},
+            capture_output=True,
+            text=True,
+        )
+        return r, calls.read_text() if calls.exists() else ""
+
+    r, said = rerun()
+    assert r.returncode == 0, r.stderr
+    assert "brain update --apply" in said and "uv tool upgrade" not in said
+    r, said = rerun(APPLY="1")  # refused or failed: the rest of the install still runs
+    assert r.returncode == 0 and "refused: another install" in r.stderr
+    assert "brain-core left as it is" in r.stdout and "cron install" in said
+    r, said = rerun(HAS_UPDATE="2")  # no `brain update` yet: uv's own upgrade, cache kept
+    assert "uv tool upgrade brain-core-mcp" in said and "brain update --apply" not in said
+
+
+def test_no_installer_upgrades_without_the_cache() -> None:
+    # --no-cache downloaded every package again, torch too; uv revalidates the index on upgrade
+    for script in ("install.sh", "install.ps1"):
+        assert "--no-cache" not in (ROOT / script).read_text(), script
+
+
 def test_install_ps1_parses_and_refuses_a_bad_agent_name() -> None:
     pwsh = shutil.which("pwsh") or shutil.which("powershell")
     if pwsh is None:

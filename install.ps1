@@ -126,11 +126,12 @@ Step "3/7 brain-core$(if ($Ref) { " ($Ref)" })"
 # package for it then needs a C++ compiler (pyyaml on 3.15, seen on a real PC 2026-11-09)
 if ($Ref) { uv tool install --python 3.12 --force "git+https://github.com/xy-claude/brain-core@$Ref" }
 elseif (Have brain) {
-  # A second run of this script brings the fixes of newer versions. --no-cache: uv keeps PyPI's
-  # index for some minutes, and a release made in that time is invisible without it (upgrade has
-  # no --refresh).
+  # A second run of this script brings the fixes of newer versions. uv's upgrade, not `brain update
+  # --apply`: that runs from brain.exe, the file uv has to replace, and uv cannot replace a
+  # brain.exe that is running (see below). The upgrade asks PyPI's index again, and keeps the
+  # extras, the Python and uv's cache; a pin stays where it is (`brain update` moves it).
   $before = "$(brain version)"
-  uv tool upgrade --no-cache brain-core-mcp
+  uv tool upgrade brain-core-mcp
   $upgradeError = [bool]$LASTEXITCODE
   $after = "$(brain version)"
   $brainChanged = $after -ne $before

@@ -72,9 +72,15 @@ step "4/8 brain-core${REF:+ ($REF)}"
 if [ -n "$REF" ]; then
   uv tool install --python 3.12 --force "git+https://github.com/xy-claude/brain-core@$REF"
 elif have brain; then
-  # a second run brings newer fixes; not a uv tool: left alone. --no-cache: uv keeps PyPI's index
-  # for some minutes and would miss a release made in that time (upgrade has no --refresh)
-  uv tool upgrade --no-cache brain-core-mcp 2>/dev/null || true
+  # a second run updates brain-core as `brain update` does: extras, Python and a pin kept, never
+  # --force, then the version and the extras' imports checked. It leaves alone a copy from git or a
+  # folder, and one installed some other way. A brain older than 0.21.0 has no `brain update`:
+  # uv's own upgrade, which asks PyPI's index again and keeps uv's cache (torch is not fetched again)
+  if brain update --help >/dev/null 2>&1; then
+    brain update --apply || echo "brain-core left as it is (the lines above say why)"
+  else
+    uv tool upgrade brain-core-mcp 2>/dev/null || true
+  fi
   echo "brain $(brain version)"
 else
   uv tool install --python 3.12 --refresh brain-core-mcp || uv tool install --python 3.12 "git+https://github.com/xy-claude/brain-core@main"

@@ -52,7 +52,7 @@ What it does, in order. Re-running skips what is already there, so after a failu
 | 1 | checks for `git` via the Xcode command line tools | macOS opens an install dialog; finish it, then re-run |
 | 2 | installs Homebrew if missing | Homebrew asks for your password itself |
 | 3 | installs `uv`, `gh`, `gitleaks`, `node` and Claude Code with Homebrew | anything already present is left alone |
-| 4 | installs the `brain` command from PyPI with `uv tool` | `--ref v0.9.0` pins a git tag instead |
+| 4 | installs the `brain` command from PyPI with `uv tool` | `--ref v0.9.0` pins a git tag instead. Run again, it updates `brain` with `brain update --apply` (a `brain` older than 0.21.0: `uv tool upgrade`) |
 | 5 | runs `brain init` and writes the agent folder | an existing `brain.yaml` is never overwritten |
 | 6 | installs Hindsight as a launchd service on `127.0.0.1:8888` | first start downloads the embedding model; give it a few minutes |
 | 7 | installs `brain daily` and `brain weekly` as launchd agents | |
