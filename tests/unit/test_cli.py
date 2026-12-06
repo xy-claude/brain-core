@@ -614,8 +614,40 @@ def test_cli_derive_dry_run_prints_lines(tmp_path: Path, monkeypatch: pytest.Mon
     r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas"), "--dry-run"])
     assert r.exit_code == 0, r.output
     assert "- derive proposal (" in r.output and "[decision] Releases ship on Fridays." in r.output
-    assert "derived: 1 call(s), 0 staged, dropped 0 unquoted, 0 known, 0 secret" in r.output
+    assert "derived: 1 call(s), 1 to stage (dry run), dropped 0 unquoted, 0 wider, " in r.output
     assert (inbox.read_bytes() if inbox.exists() else None) == held
+
+
+def test_cli_dry_run_says_how_many_it_would_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.test_derive import ITEM, Fake
+
+    wider = ITEM | {"kind": "fact", "text": "Releases ship from ~/work/app on Fridays."}
+    inbox = _derive_cli(tmp_path, monkeypatch, Fake([ITEM, wider]))
+    held = inbox.read_bytes() if inbox.exists() else None
+    r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas"), "--dry-run"])
+    assert r.exit_code == 0, r.output
+    assert "1 to stage (dry run)" in r.output and "0 staged" not in r.output
+    assert "1 wider" in r.output
+    assert (inbox.read_bytes() if inbox.exists() else None) == held
+
+
+def test_cli_says_when_the_call_cap_left_a_backlog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from brain_core import derive
+    from tests.unit.test_derive import Fake, make, session
+
+    agent = make(tmp_path, {"calls": 1})
+    rows = [("user", f"row {i} " + "word " * 400) for i in range(30)]  # two chunks
+    session(tmp_path, agent, rows, at=datetime.now(UTC))
+    monkeypatch.setattr(derive, "runner_for", lambda agent: Fake())
+    r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas")])
+    assert r.exit_code == 0, r.output
+    assert "the call cap was reached; older sessions wait for the next run" in r.output
 
 
 def test_cli_derive_stages_a_proposal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

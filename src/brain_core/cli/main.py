@@ -958,7 +958,8 @@ def derive_cmd(
     ] = False,
 ) -> None:
     """A small model reads the sessions since the last run and stages, in the inbox, the
-    facts, decisions, corrections and patterns worth keeping, each with a quote. Nothing is
+    facts, decisions and corrections worth keeping, each with a quote (patterns come from
+    `brain dream`). A proposal whose text names a detail its quote lacks is dropped. Nothing is
     saved until it is confirmed with brain_remember. Off until brain.yaml has a derive: block;
     `brain daily` runs it."""
     from brain_core import derive
@@ -973,11 +974,11 @@ def derive_cmd(
         return
     for line in out["lines"]:
         typer.echo(line)
-    d = out["dropped"]
-    typer.echo(
-        f"derived: {out['calls']} call(s), {out['staged']} staged, dropped {d['unquoted']} "
-        f"unquoted, {d['known']} known, {d['secret']} secret"
-    )
+    done = f"{len(out['lines'])} to stage (dry run)" if dry_run else f"{out['staged']} staged"
+    dropped = ", ".join(f"{n} {why}" for why, n in out["dropped"].items())
+    typer.echo(f"derived: {out['calls']} call(s), {done}, dropped {dropped}")
+    if out["backlog"]:
+        typer.echo("the call cap was reached; older sessions wait for the next run")
     if out["error"]:
         typer.echo(f"derive failed: {out['error']}", err=True)
         raise typer.Exit(code=1)

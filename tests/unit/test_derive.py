@@ -16,6 +16,7 @@ import yaml
 from brain_core import Agent, embed, models
 from brain_core.cli.init import init_agent
 from brain_core.derive import (
+    SYSTEM,
     Chunk,
     Proposal,
     Row,
@@ -129,6 +130,14 @@ def test_a_line_without_newline_is_not_read(tmp_path: Path) -> None:
     assert chunk.end_line == 1
 
 
+def test_derive_reads_past_a_line_that_is_not_an_object(tmp_path: Path) -> None:
+    path = tmp_path / "c1a27877-0000.jsonl"
+    valid = _jsonl([("user", "Where do the release notes go?")])
+    path.write_text('[1, 2]\n"text"\n42\nnull\n' + valid, encoding="utf-8")
+    (chunk,) = chunks(path, 0, EPOCH)
+    assert [(r.role, r.text) for r in chunk.rows] == [("user", "Where do the release notes go?")]
+
+
 def test_rows_before_the_epoch_are_not_read(tmp_path: Path) -> None:
     path = _file(tmp_path, [("user", "An old request from January.", "2026-01-01T10:00:00Z")])
     assert [c.rows for c in chunks(path, 0, datetime(2026, 6, 1, tzinfo=UTC))] == [[]]
@@ -222,6 +231,48 @@ def test_an_unknown_kind_is_dropped(tmp_path: Path) -> None:
     bad.append({"kind": "fact", "text": ["not", "text"], "quote": "we ship", "speaker": "user"})  # type: ignore[dict-item]
     kept, why = check(bad, chunk, "abc", VaultStore(tmp_path))
     assert kept == [] and why["invalid"] == 5
+
+
+def test_a_detail_the_quote_lacks_drops_the_item(tmp_path: Path) -> None:
+    chunk = _chunk(("user", "Yes, the settings live in the config file."))
+    item = _item(
+        kind="fact",
+        text="The settings live in ~/work/app/config.yaml",
+        quote="the settings live in the config file",
+    )
+    kept, why = check([item], chunk, "abc", VaultStore(tmp_path))
+    assert kept == [] and why["wider"] == 1
+    env = _item(kind="fact", text="The settings need APP_MODE set.", quote="the settings live")
+    assert check([env], chunk, "abc", VaultStore(tmp_path))[1]["wider"] == 1
+
+
+def test_a_number_or_a_windows_path_the_quote_lacks_drops_the_item(tmp_path: Path) -> None:
+    chunk = _chunk(("user", "It is 3.6 GB, and 15 runs a day, in the work folder."))
+    items = [
+        _item(kind="fact", text="The app takes 6 GB.", quote="it is 3.6 GB"),
+        _item(kind="fact", text="It runs 5 times a day.", quote="15 runs a day"),
+        _item(kind="fact", text="The app lives in C:\\work\\app.", quote="in the work folder"),
+    ]
+    kept, why = check(items, chunk, "abc", VaultStore(tmp_path))
+    assert kept == [] and why["wider"] == 3
+
+
+def test_details_held_by_the_quote_are_kept(tmp_path: Path) -> None:
+    chunk = _chunk(("user", "Well, it is 3.6 GB for the app, too big."))
+    quote = "it is 3.6 GB for the app"
+    items = [
+        _item(kind="fact", text="The app takes 3.6 GB.", quote=quote),
+        _item(kind="fact", text="On 2026-12-01 the app took 3.6 GB.", quote=quote),
+    ]
+    kept, why = check(items, chunk, "abc", VaultStore(tmp_path))
+    assert [p.text for p in kept] == [i["text"] for i in items] and why["wider"] == 0
+
+
+def test_derive_proposes_no_patterns(tmp_path: Path) -> None:
+    chunk = _chunk(("user", "Remember: we ship on Fridays."))
+    kept, why = check([_item(kind="pattern")], chunk, "abc", VaultStore(tmp_path))
+    assert kept == [] and why["invalid"] == 1
+    assert '"fact|decision|correction"' in SYSTEM and "pattern" not in SYSTEM
 
 
 def test_a_kept_item_stays_on_one_line(tmp_path: Path) -> None:
@@ -680,7 +731,9 @@ def test_any_runner_failure_keeps_the_cursor(tmp_path: Path) -> None:
     assert run(agent, run=good, now=NOW)["staged"] == 1 and len(good.prompts) == 1
 
 
-def test_a_lock_held_too_long_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_lock_that_cannot_be_taken_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     class Busy:
         """The lock file cannot be made."""
 

@@ -138,3 +138,10 @@ def test_dream_block_refuses_unknown_keys() -> None:
 def test_dream_block_refuses_counts_below_their_floor(bad: dict[str, int]) -> None:
     with pytest.raises(ValidationError):
         BrainConfig.model_validate({"name": "a", "dream": bad})
+
+
+def test_derive_backfill_is_at_most_fourteen_days() -> None:
+    with pytest.raises(ValidationError):
+        BrainConfig.model_validate({"name": "a", "derive": {"backfill_days": 15}})
+    d = BrainConfig.model_validate({"name": "a", "derive": {"backfill_days": 14}}).derive
+    assert d is not None and d.backfill_days == 14
