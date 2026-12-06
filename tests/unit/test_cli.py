@@ -143,6 +143,18 @@ def test_init_force_overwrites_rules_but_keeps_the_vault(tmp_path: Path) -> None
     assert "the one fact that must survive" in facts.read_text()
 
 
+def test_init_keeps_a_repos_own_claude_files_without_force(tmp_path: Path) -> None:
+    # a repo with its own settings and no CLAUDE.md is not an agent yet; its files stay
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{"permissions": {"allow": ["Bash(make test)"]}}')
+    result = runner.invoke(app, ["init", "one", "--path", str(tmp_path)])
+    assert result.exit_code == 0, result.stdout
+    assert "make test" in settings.read_text()
+    assert ".claude/settings.json" in result.stdout
+    assert (tmp_path / "brain" / "brain.yaml").exists()
+
+
 def test_init_rejects_empty_name(tmp_path: Path) -> None:
     result = runner.invoke(app, ["init", "   ", "--path", str(tmp_path)])
     assert result.exit_code == 1

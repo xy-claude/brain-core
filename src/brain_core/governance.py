@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from brain_core import graph_view
 from brain_core.backup import backup_db, private_file, stamp
+from brain_core.remember import _TITLE
 from brain_core.stores.base import Kind, normalize
 from brain_core.stores.hindsight import HindsightStore
 from brain_core.stores.index import stored
@@ -56,7 +57,8 @@ def purge(agent: Agent, rid: str, apply: bool = False) -> dict[str, Any]:
             f"a {r.kind} is not purged by brain purge (only {', '.join(PURGEABLE)} lines): "
             "retire it with brain retire, or edit its file by hand"
         )
-    needle = r.text.strip()
+    # a titled pattern's line puts its title first; its SQLite row and save event hold the text
+    needle = _TITLE.sub("", r.text.strip())
     if len(needle) < _MIN_CHARS:
         raise ValueError(f"the text is under {_MIN_CHARS} characters: too short to purge safely")
     path = vault.root / r.path

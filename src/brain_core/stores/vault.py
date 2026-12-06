@@ -334,7 +334,10 @@ class VaultStore:
                 "Search keys, source and mission of each record, by record id. "
                 "Written by brain_remember; append-only.\n\n"
             )
-            if line not in text.splitlines():
+            # meta() lets an id's last line win: skip only a repeat of that one, or a retire after
+            # an undo (or an earlier `until` set again) would be dropped as already written
+            mine = [ln for ln in text.splitlines() if ln.startswith(f"- {rid[:16]} |")]
+            if not mine or line != mine[-1]:
                 self._save(path, text.rstrip("\n") + "\n" + line + "\n", when)
 
     def _sync(self) -> None:

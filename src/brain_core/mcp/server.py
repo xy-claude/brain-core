@@ -33,6 +33,17 @@ from brain_core.agent import Agent
 
 _SESSION_PREFIX = "mcp-"
 _KINDS = "fact|pattern|decision|correction|episode|note|raw|relation|entity"
+# the keys `extra` documents: any other key reaches the stores' internal fields (retired, when)
+_EXTRA = frozenset(
+    {
+        *("title", "reason", "classification", "confidence"),  # decision
+        *("error", "correction", "rule", "theme"),  # correction
+        *("subject", "predicate", "object"),  # relation
+        *("name", "entity_type", "aliases", "section"),  # entity, note
+        *("outcome", "judged_by", "actions", "errors", "lesson", "evidence"),  # episode
+        *("valid", "until", "asserted_by", "basis", "supersedes"),  # any kind
+    }
+)
 
 
 def build_server(agent: Agent) -> FastMCP:
@@ -205,6 +216,8 @@ def build_server(agent: Agent) -> FastMCP:
         old line kept, reported as `contradiction`. `layers` reports each store as
         written|exists|pending|failed|refused, so a dead store is visible, never silent. Text
         that looks like a secret is refused."""
+        if bad := sorted(set(extra or {}) - _EXTRA):
+            raise ValueError(f"extra does not take {', '.join(bad)}; see its description")
         return _timed(
             agent,
             "brain_remember",

@@ -92,6 +92,7 @@ def init_agent(
         "today": date.today().isoformat(),
     }
     written: list[Path] = []
+    kept: list[str] = []
     for src in sorted(p for p in PACK.rglob("*") if p.is_file()):
         rel = src.relative_to(PACK)
         # stored as _gitignore so the pack's own ignore rules do not apply inside this repo
@@ -99,6 +100,10 @@ def init_agent(
         dest = dest.with_name(".gitignore") if rel.name == "_gitignore" else dest
         if rel.parts[0] == "vault" and dest.exists():
             continue  # --force refreshes rules and skills, never the user's memory
+        if dest.exists() and not force:
+            # a repo's own .claude/settings.json, rules or hooks: never replaced unasked
+            kept.append(str(dest.relative_to(target)))
+            continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         if src.suffix in _TEXT:
             dest.write_text(
@@ -109,6 +114,9 @@ def init_agent(
         if src.suffix == ".sh":
             dest.chmod(0o755)
         written.append(dest)
+    if kept:
+        typer.echo(f"Kept {len(kept)} existing file(s), not replaced: {', '.join(kept)}")
+        typer.echo("Merge brain-core's version by hand, or run again with --force.")
     if (
         lite
     ):  # vault + SQLite only; the Hindsight block stays in the file, commented, for the upgrade

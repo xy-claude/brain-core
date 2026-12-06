@@ -20,6 +20,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
+
 from brain_core import graph_view, recall, update
 from brain_core.stores.hindsight import HindsightStore, document_id
 from brain_core.stores.vault import _SECRET, VaultStore, _Lock, read_safe, redact, refuses_write
@@ -217,7 +219,10 @@ def _traits_moved(agent: Agent, sid: str) -> list[str]:
         return []
     if start.get("session_id") != sid:
         return []
-    before, after = start.get("values", {}), _trait_values(agent)
+    try:
+        before, after = start.get("values", {}), _trait_values(agent)
+    except (OSError, yaml.YAMLError):  # a typo in traits.yaml must not stop the close
+        return []
     moved = []
     for key, (v, n) in after.items():
         b = before.get(key)

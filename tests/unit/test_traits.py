@@ -417,3 +417,15 @@ def test_mission_files_with_frontmatter_win_over_the_table(tmp_path: Path) -> No
         }
     ]
     assert [m["id"] for m, _d in traits.stalled(goals / "mission_queue.md", TODAY)] == ["M-001"]
+
+
+def test_a_typo_in_traits_yaml_is_reported_and_stops_nothing(tmp_path: Path) -> None:
+    agent, _ = make(tmp_path)
+    with agent:
+        agent.brain_session("start", session_id="s1")
+        # edited during the session, after the start snapshot
+        (tmp_path / "atlas" / "brain" / "traits.yaml").write_text("innate: rules: loaded\n")
+        st = agent.brain_status()
+        assert any("traits not computed" in a for a in st["attention"]), st.get("attention")
+        closed = agent.brain_session("end", session_id="s1")
+    assert closed["traits_moved"] == []

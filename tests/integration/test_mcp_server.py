@@ -68,3 +68,23 @@ async def test_server_remember_then_recall_round_trip(agent: Agent) -> None:
         assert [json.loads(r["tags"])["error"] for r in rows] == [0, 1]
     finally:
         agent.close()
+
+
+@pytest.mark.asyncio
+async def test_remember_refuses_extra_keys_it_does_not_document(agent: Agent) -> None:
+    # a page the agent read could ask it to pass retired=... and hide a held record
+    try:
+        server = build_server(agent)
+        with pytest.raises(Exception, match="extra does not take retired"):
+            await server.call_tool(
+                "brain_remember",
+                {"text": "the deploy window is Friday", "kind": "fact", "extra": {"retired": "x"}},
+            )
+        assert agent.db.fetchall("SELECT id FROM facts") == []
+        w = await server.call_tool(
+            "brain_remember",
+            {"text": "the deploy window is Friday", "kind": "fact", "extra": {"valid": "always"}},
+        )
+        assert cast(dict[str, Any], w[1] if isinstance(w, tuple) else w)["status"] == "written"
+    finally:
+        agent.close()

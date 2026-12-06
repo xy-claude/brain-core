@@ -141,3 +141,13 @@ def test_purge_page_failure_keeps_purge(tmp_path: Path, monkeypatch: pytest.Monk
     assert out["page"] == "failed: RuntimeError: boom"
     assert not any(out["left"].values()), out["left"]
     assert "zebra-quartz-7731" not in (tmp_path / "vault" / "facts.md").read_text()
+
+
+def test_a_purged_titled_pattern_leaves_no_copy_of_its_text(tmp_path: Path) -> None:
+    # the vault line holds the title too; the SQLite row and the save event hold the text alone
+    with _agent(tmp_path) as agent:
+        agent.brain_remember(PLANT.capitalize(), "pattern", title="Depot codes")
+        rid = agent.brain_recall("courier code north depot", fmt="detailed")["results"][0]["id"]
+        out = purge(agent, rid, apply=True)
+        assert not any(out["left"].values()), out["left"]
+    assert _holders(tmp_path) == [], "the text is still in a file brain-core controls"

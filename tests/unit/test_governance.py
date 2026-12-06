@@ -52,6 +52,26 @@ def test_retire_takes_a_record_out_and_undo_puts_it_back_exactly(tmp_path: Path)
     assert _ids(back) == _ids(before) and "hidden" not in back
 
 
+def test_retire_and_undo_still_work_the_second_time(tmp_path: Path) -> None:
+    # an id's last meta line wins, so a repeated retire or undo must be written, not skipped
+    with _agent(tmp_path) as agent:
+        agent.brain_remember("The gateway listens on port 7001 for the staging cluster", "fact")
+        q = "gateway port 7001"
+        target = agent.brain_recall(q, fmt="detailed")["results"][0]["id"]
+
+    def run(*args: str) -> None:
+        out = runner.invoke(app, ["retire", target[:12], *args, "--path", str(tmp_path)])
+        assert out.exit_code == 0, out.output
+
+    for args in (("--reason", "wrong"), ("--undo",), ("--reason", "wrong")):
+        run(*args)
+    with _agent(tmp_path) as agent:
+        assert target not in _ids(agent.brain_recall(q, fmt="detailed")), "retired again"
+    run("--undo")
+    with _agent(tmp_path) as agent:
+        assert target in _ids(agent.brain_recall(q, fmt="detailed")), "put back again"
+
+
 def test_a_rejected_relation_is_left_out_of_plain_recall(tmp_path: Path) -> None:
     with _agent(tmp_path) as agent:
         agent.brain_remember(

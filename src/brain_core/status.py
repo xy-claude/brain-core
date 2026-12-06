@@ -16,6 +16,8 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
+
 from brain_core import update
 from brain_core.judge import JUDGE_MODEL
 from brain_core.session import _marker, _minutes_ago, closed, exec_note
@@ -217,7 +219,8 @@ def brain_status(agent: Agent) -> dict[str, Any]:
         out["ok"] = False
     try:
         out["traits"] = traits.compute(agent, out)
-    except OSError as e:  # one folder that cannot be listed must not stop the whole report
+    # one folder that cannot be listed, or a typo in traits.yaml, must not stop the report
+    except (OSError, yaml.YAMLError) as e:
         out["traits"] = {}
         out.setdefault("attention", []).append(
             f"traits not computed: {type(e).__name__}: {str(e)[:120]}"
