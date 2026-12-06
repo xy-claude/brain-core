@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sys
@@ -417,7 +418,7 @@ def test_a_lock_that_cannot_be_taken_is_reported(
             pass
 
         def __enter__(self) -> None:
-            raise OSError(36, "Resource deadlock avoided")
+            raise NotADirectoryError(errno.ENOTDIR, "Not a directory")
 
         def __exit__(self, *exc: object) -> None:
             raise AssertionError("never entered")
@@ -427,7 +428,7 @@ def test_a_lock_that_cannot_be_taken_is_reported(
     related(agent)
     fake = Fake(PATTERN)
     out = run(agent, run=fake, now=LATER)
-    assert out["error"].startswith("another model run held the machine lock")
+    assert out["error"].startswith("the machine lock could not be taken ([Errno 20] Not a dir")
     assert fake.prompts == [] and last_error(agent) == out["error"]
     assert events(agent, "dream") == 0
 

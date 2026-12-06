@@ -351,8 +351,11 @@ def run(
         try:
             if sent:
                 stack.enter_context(models.llm_lock())
-        except OSError as e:  # held past models.LOCK_WAIT, or the lock file cannot be made
+        except TimeoutError as e:  # held past models.LOCK_WAIT
             error = f"another model run held the machine lock ({e}); the next run tries again"
+            return _failed(agent, out, error, dry_run)
+        except OSError as e:  # the lock file cannot be made
+            error = f"the machine lock could not be taken ({e}); the next run tries again"
             return _failed(agent, out, error, dry_run)
         for group in sent:
             ask = ask or runner_for(agent)
