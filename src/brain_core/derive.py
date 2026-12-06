@@ -314,6 +314,30 @@ def _cursor(agent: Agent, path: Path) -> tuple[int, int | None]:
     return int(row["line"] or 0), None if row["offset"] is None else int(row["offset"])
 
 
+def _start(
+    agent: Agent,
+    path: Path,
+    transcript: Path | None,
+    now: datetime,
+    floor: datetime,
+    out: dict[str, Any],
+) -> tuple[int, int | None] | None:
+    """The line and bytes to read ``path`` from, or None when it holds nothing to read yet."""
+    st = path.stat()
+    if transcript is None and now.timestamp() - st.st_mtime < QUIET_MINUTES * 60:
+        return None  # a session still running; the next run reads it
+    if st.st_mtime < floor.timestamp():
+        if transcript is not None:
+            out["skipped"] = f"{path.name} is older than the start date {floor.date()}"
+        return None  # last written before the floor: all of it is backlog
+    line, offset = _cursor(agent, path)
+    if offset == st.st_size:
+        return None  # unchanged since the last run
+    if offset is not None and offset > st.st_size:
+        return 0, 0  # a shorter file took its place: read it all
+    return line, offset
+
+
 def run(
     agent: Agent,
     *,
@@ -324,9 +348,9 @@ def run(
 ) -> dict[str, Any]:
     """Read the transcripts from where the last run stopped, ask the model about each chunk
     that holds a user row (at most ``derive.calls`` times), and stage the quoted items in the
-    inbox. One run at a time per machine. ``dry_run``: the lines are returned instead of
-    staged, and no cursor or event is written. A runner failure ends the run before the chunk
-    that failed, so the next run asks about it again."""
+    inbox. One run with new lines at a time per machine. ``dry_run``: the lines are returned
+    instead of staged, and no cursor or event is written. A runner failure ends the run before
+    the chunk that failed, so the next run asks about it again."""
     out: dict[str, Any] = {
         "calls": 0,
         "staged": 0,
@@ -362,11 +386,20 @@ def run(
     else:
         folders = [project_dir(store.projects_root, r) for r in store.agent_roots]
         paths = sorted({p for f in folders if f.is_dir() for p in f.glob("*.jsonl")})
+    todo = []  # without the lock: a run with nothing new to read never waits for it
+    for path in paths:
+        try:
+            # new lines without a user row still wait for the lock: only reading them can tell
+            if _start(agent, path, transcript, now, floor, out) is not None:
+                todo.append(path)
+        except OSError as e:  # one file the disk cannot give does not stop the run
+            _failed(agent, out, str(path), f"{path.name}: {e}", dry_run)
     ask = run
     # every workspace's daily job starts in the same minute: one model process at a time
     with contextlib.ExitStack() as stack:
         try:
-            stack.enter_context(models.llm_lock())
+            if todo:
+                stack.enter_context(models.llm_lock())
         except TimeoutError:
             error = (
                 f"another workspace held the model lock for {models.LOCK_WAIT / 60:g} minutes; "
@@ -376,20 +409,13 @@ def run(
         except OSError as e:  # the lock file cannot be made
             error = f"the machine lock could not be taken ({e}); the next run tries again"
             return _failed(agent, out, "", error, dry_run)
-        for path in paths:
+        for path in todo:
             try:
-                st = path.stat()
-                if transcript is None and now.timestamp() - st.st_mtime < QUIET_MINUTES * 60:
-                    continue  # a session still running; the next run reads it
-                if st.st_mtime < floor.timestamp():
-                    if transcript is not None:
-                        out["skipped"] = f"{path.name} is older than the start date {floor.date()}"
-                    continue  # last written before the floor: all of it is backlog
-                line, offset = _cursor(agent, path)
-                if offset == st.st_size:
-                    continue  # unchanged since the last run
-                if offset is not None and offset > st.st_size:
-                    line, offset = 0, 0  # a shorter file took its place: read it all
+                # again under the lock: a run that held it meanwhile may have read these lines
+                start = _start(agent, path, transcript, now, floor, out)
+                if start is None:
+                    continue
+                line, offset = start
                 for chunk in chunks(path, line, floor, offset):
                     if any(r.role == "user" for r in chunk.rows):
                         if out["calls"] >= cfg.calls:

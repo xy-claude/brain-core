@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -792,3 +793,52 @@ def test_a_lock_that_cannot_be_taken_is_reported(
     out = run(agent, run=fake, now=NOW)
     assert out["error"].startswith("the machine lock could not be taken")
     assert fake.prompts == [] and last_error(agent) == out["error"]
+
+
+# ── the model lock waits only for a run with something to read ────────────────
+
+
+@contextlib.contextmanager
+def _no_lock() -> Iterator[None]:
+    pytest.fail("the run took the model lock with nothing to read")
+    yield
+
+
+@pytest.mark.parametrize(
+    "case", ["no transcripts", "still running", "older than the floor", "read to its end"]
+)
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_run_with_nothing_to_read_does_not_take_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, dry_run: bool
+) -> None:
+    agent = make(tmp_path)
+    if case == "still running":
+        session(tmp_path, agent, SAID, age=timedelta(minutes=5))
+    elif case == "older than the floor":
+        session(tmp_path, agent, SAID, age=timedelta(days=30))
+    elif case == "read to its end":
+        session(tmp_path, agent, SAID)
+        run(agent, run=Fake(), now=NOW)
+    monkeypatch.setattr(models, "llm_lock", _no_lock)
+    fake = Fake([ITEM])
+    out = run(agent, run=fake, dry_run=dry_run, now=NOW)
+    assert (out["error"], out["calls"], fake.prompts) == (None, 0, [])
+
+
+def test_a_run_that_waited_reads_from_the_cursor_the_other_run_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = make(tmp_path)
+    path = session(tmp_path, agent, SAID)
+
+    @contextlib.contextmanager
+    def finished_meanwhile() -> Iterator[None]:
+        # another run of this workspace read the file to its end while this one waited
+        size = path.stat().st_size
+        agent.log_event("derive", {"transcript": str(path), "line": 2, "offset": size})
+        yield
+
+    monkeypatch.setattr(models, "llm_lock", finished_meanwhile)
+    fake = Fake([ITEM])
+    out = run(agent, run=fake, now=NOW)
+    assert (out["error"], out["calls"], out["staged"], fake.prompts) == (None, 0, 0, [])
