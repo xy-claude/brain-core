@@ -9,6 +9,10 @@
 
 **A memory for your Claude Code agent that survives the session.**
 
+<img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/memory-page.gif" alt="The memory page of a demo project in its fullscreen view: a dark field of stars, one per memory, drifting; then paused, zoomed and panned; then a hover on a fact and on a correction lights up each one's links and shows its text, kind, file and date." width="100%">
+
+Your own memory, drawn by `brain graph view --open`: every memory a star, joined by date, by the names they share and, with vectors on, by meaning.
+
 ## Install
 
 **macOS and Linux**
@@ -42,38 +46,52 @@ uv tool install 'brain-core-mcp[vectors]==0.21.0' --python 3.12 --upgrade-packag
 
 Every flag, Linux and Windows details, the desktop app and common problems: [Install details](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md).
 
-## What it is
+## How brain-core works
 
-brain-core gives your Claude Code agent a memory it owns. What you tell it is kept as Markdown files on your computer, one memory per project, and found again by its words, and by its meaning when search by meaning is installed. It plugs into Claude Code through MCP (the standard way to give Claude Code new tools) with five tools: a session start and end, remember, recall, distill a source, and a health check.
+### The system
+
+One workspace. The vault, your Markdown files, is the truth; journal.db keeps the history no file holds; brain.db is a search cache rebuilt from both. Dashed boxes are optional.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/system-dark.svg">
-  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/system-light.svg" alt="How brain-core works. Claude Code, the agent, talks to brain serve over MCP: five tools for session, recall, remember, distill and status. brain serve writes to the vault, Markdown files that are the source of truth. The vault syncs to journal.db, the history, which is backed up daily, and to brain.db, the search index with vectors, claims, events and metrics. Read-only stores (notes, archive, transcripts) are indexed too. Hooks give Claude Code its context at the start, capture what was said and recall past fixes when a command fails. A scheduler runs brain daily and weekly for the brief, backups and mental models. An optional model judge reads the top 50 results, and an optional embed worker adds vectors from a local model." width="900">
+  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/system-light.svg" alt="Claude Code, the agent, talks to brain serve over MCP: five tools for session, recall, remember, distill and status. brain serve writes to the vault, Markdown files that are the source of truth. The vault syncs to journal.db, the history, which is backed up daily, and to brain.db, the search index with vectors, claims, events and metrics. Read-only stores (notes, archive, transcripts) are indexed too. Hooks give Claude Code its context, capture what was said and recall past fixes when a command fails. A scheduler runs brain daily and weekly for the brief, backups and mental models. An optional model judge reads the top 50 results, and an optional embed worker adds vectors from a local model." width="100%">
 </picture>
 
-What it does for you:
+### Writing a memory
 
-- **Remembers across sessions.** Each session starts with a short brief: recent decisions, facts that changed, corrections you gave.
-- **Finds things by words and by meaning.** Every answer names the file and date it came from, and a weak match is reported as weak instead of passed off as an answer.
-- **Keeps the old value when a fact changes.** The new value comes first, and the old line stays in the file.
-- **Captures what you said.** Hooks save the session as it goes, and a failed command brings back what earlier sessions did about it.
-- **One memory per project.** Each project has a `brain/` folder you can open, read and edit like any other notes.
-- **Backs itself up.** A daily job writes the next brief and backs up the memory's history.
-- **Shows you its memory** as a page of stars, below.
-- **Tells you when it is out of date,** and `brain update` updates it.
-- **Suggests what to remember (opt-in).** `brain derive` reads your past sessions and stages the facts, decisions and corrections worth keeping, each with the words you said; nothing is saved until you confirm. [More](https://github.com/xy-claude/brain-core/blob/main/docs/GUIDE.md#derive)
-- **Tidies itself (opt-in).** `brain dream` proposes retiring lines a newer one replaced, merging lines that say the same thing, and the patterns several lines show; you confirm each. [More](https://github.com/xy-claude/brain-core/blob/main/docs/GUIDE.md#dream)
-- **Short briefings and sources.** Optional mental models summarise what matters, each line citing its record; distill files a web page, PDF or video for the agent to learn from.
+brain_remember checks the line, decides whether it is new, a duplicate or a changed value, files it, then syncs.
 
-## See your memory
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/write-dark.svg">
+  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/write-light.svg" alt="brain_remember takes the text, its kind and optional dates and source. A secret filter refuses a credential. The write gate compares the line with held lines: the same words are a duplicate, kept once; one value or a not that changed gives a Fact changed banner, with the old line ranked below; a line alike but about another thing is kept as its own line and flagged as a possible change. The vault appends the line, sync writes journal.db first, then brain.db, the claims step says whether a relation contradicts another, and the reply gives the status per layer." width="100%">
+</picture>
 
-<img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/memory-page.gif" alt="The memory page of a demo project: a dark field of stars, one per memory, with the sidebar listing them in sections (Experiences, Facts, Lessons). The Facts section folds and unfolds, the motion is paused, and hovering a star lights up its links and shows the memory, its kind and its date." width="960">
+### Recalling
 
-```bash
-brain graph view --open
-```
+One question, three searches (by words, by meaning, by date), one ranked list. What a person took out stays out.
 
-draws every memory of the project as a star in `brain/memory-graph.html`: decisions and episodes, facts and lessons in the sidebar, joined by date, by the names they share and, with vectors on, by meaning. Hover a star to read it. The page holds your memory text, so it stays on your computer and out of git.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/recall-dark.svg">
+  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/recall-light.svg" alt="brain_recall takes a question and an optional day. It syncs the changed files, then asks a keyword search with search keys, a vector search when vectors are on, and a date search for a day named in the question; an opt-in graph search walks relations. The lists are joined by rank, an exact id comes first and a current value stands above an old one. Retired and rejected records are filtered out, an opt-in model judge reads the best 50, and the reply carries results, where each came from, a confidence and a miss flag." width="100%">
+</picture>
+
+### The session loop
+
+Hooks and scheduled jobs carry memory from one session to the next.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/session-dark.svg">
+  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/session-light.svg" alt="At session start a hook gives the brief, then brain_session start. During work the agent recalls and remembers, and a failed command brings back past fixes. Stop and PreCompact hooks capture what the user said. Session end writes the executive state and a critique. brain daily runs the journal backup, the health check, the brief, the mental models and repair proposals; brain weekly archives old sessions and drafts rules, a reflection and models. The daily brief starts the next session." width="100%">
+</picture>
+
+### Claims, evidence and time
+
+A relation between two things becomes a claim, and each line that states it is evidence. To say whether a claim held on a given day, every piece of evidence votes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/claims-dark.svg">
+  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/claims-light.svg" alt="Vault lines (relations, decisions, record metadata and reviews) go through deterministic rules, with no model, into claims: subject, predicate, object and lifecycle. Each line that states a claim is one evidence row with its dates and when it was recorded. Evidence gives periods, from and to, undated or disputed, and on any day each row votes true, false or unknown." width="100%">
+</picture>
 
 ## More
 
