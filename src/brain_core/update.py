@@ -1,4 +1,5 @@
-"""Tell the user when a newer brain-core is on PyPI. Nothing is ever installed from here.
+"""Tell the user when a newer brain-core is on PyPI. Nothing is ever installed from here:
+``brain update`` (self_update.py) installs, when a person runs it.
 
 ``brain daily`` asks PyPI once a day and keeps the answer in ``data/update.json``. The brief,
 ``brain doctor`` and ``brain_status`` read that file, so they never touch the network.
@@ -14,7 +15,7 @@ from datetime import date
 from pathlib import Path
 
 PYPI = "https://pypi.org/pypi/brain-core-mcp/json"
-UPGRADE = "uv tool upgrade --no-cache brain-core-mcp"
+UPGRADE = "brain update"
 FILE = "update.json"
 
 
@@ -57,5 +58,5 @@ def notice(data_dir: Path) -> str:
         return ""
     return (
         f"brain-core {found} is available (this is {__version__}). "
-        f"Update: `{UPGRADE}`, then restart Claude."
+        f"Update: `{UPGRADE}` shows the command, `{UPGRADE} --apply` runs it."
     )

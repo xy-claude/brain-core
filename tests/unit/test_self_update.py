@@ -1,0 +1,282 @@
+"""brain update: the uv command built from uv's receipt. No test runs uv, ps or PyPI for real."""
+
+from __future__ import annotations
+
+import signal
+import subprocess
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from brain_core import __version__, self_update, update
+from brain_core.cli.main import app
+
+NEWER = "99.0.0"
+PINNED = """[tool]
+requirements = [{ name = "brain-core-mcp", extras = ["vectors"], specifier = "==0.20.0" }]
+python = "3.14"
+entrypoints = [
+    { name = "brain", install-path = "/home/u/.local/bin/brain", from = "brain-core-mcp" },
+    { name = "brain-core-mcp", install-path = "/home/u/.local/bin/brain-core-mcp" },
+]
+"""
+UNPINNED_WITH = """[tool]
+requirements = [
+    { name = "brain-core-mcp" },
+    { name = "anthropic", specifier = ">=1.0" },
+]
+"""
+# the shapes uv 0.11 writes for a git, folder and editable install (taken from real installs)
+REPO = "https://github.com/xy-claude/brain-core?rev=v0.20.0"
+GIT = f"""[tool]
+requirements = [{{ name = "brain-core-mcp", extras = ["vectors"], git = "{REPO}" }}]
+python = "3.12"
+"""
+FOLDER = '[tool]\nrequirements = [{ name = "brain-core-mcp", directory = "/src/brain-core" }]\n'
+EDITABLE = '[tool]\nrequirements = [{ name = "brain-core-mcp", editable = "/src/brain-core" }]\n'
+
+
+class Fake:
+    """Answers the commands a test expects, by a piece of the command line; refuses the rest."""
+
+    def __init__(self, answers: dict[str, tuple[int, str, str]]) -> None:
+        self.answers = answers
+        self.calls: list[list[str]] = []
+
+    def __call__(self, cmd: Sequence[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        self.calls.append(list(cmd))
+        line = " ".join(cmd)
+        for key, (rc, out, err) in self.answers.items():
+            if key in line:
+                return subprocess.CompletedProcess(list(cmd), rc, out, err)
+        raise AssertionError(f"a command no test expects: {line}")
+
+
+@pytest.fixture(autouse=True)
+def _nothing_outside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BRAIN_EMBED_HOME", str(tmp_path / "embed"))  # never the shared worker
+    monkeypatch.setattr(self_update, "run", Fake({}))
+
+
+def tool(tmp_path: Path, receipt: str) -> tuple[Path, Path]:
+    """A uv tool folder holding brain-core-mcp with this receipt: (tools, its env)."""
+    env = tmp_path / "tools" / "brain-core-mcp"
+    env.mkdir(parents=True)
+    (env / "uv-receipt.toml").write_text(receipt)
+    return tmp_path / "tools", env
+
+
+def plan_for(
+    tmp_path: Path,
+    receipt: str = PINNED,
+    latest: str | None = NEWER,
+    procs: list[tuple[int, int, str]] | None = None,
+) -> self_update.Plan:
+    tools, env = tool(tmp_path, receipt)
+    return self_update.plan(latest, tools, env, [] if procs is None else procs, 10)
+
+
+def test_receipt_parsing(tmp_path: Path) -> None:
+    _tools, env = tool(tmp_path, PINNED)
+    r = self_update.read_receipt(env / "uv-receipt.toml")
+    assert (r.main["extras"], r.main["specifier"], r.python) == (["vectors"], "==0.20.0", "3.14")
+    assert r.brain == Path("/home/u/.local/bin/brain") and r.others == []
+    assert self_update.requirement(r.main) == "brain-core-mcp[vectors]==0.20.0"
+    (env / "uv-receipt.toml").write_text(UNPINNED_WITH)
+    r = self_update.read_receipt(env / "uv-receipt.toml")
+    assert (self_update.requirement(r.main), r.python, r.brain) == ("brain-core-mcp", None, None)
+    assert [self_update.requirement(o) for o in r.others] == ["anthropic>=1.0"]
+    for text, where in (
+        (GIT, "git https://github.com/xy-claude/brain-core?rev=v0.20.0"),
+        (FOLDER, "directory /src/brain-core"),
+        (EDITABLE, "editable /src/brain-core"),
+    ):
+        (env / "uv-receipt.toml").write_text(text)
+        assert self_update.source(self_update.read_receipt(env / "uv-receipt.toml").main) == where
+    assert self_update.source(r.main) == ""
+
+
+def test_a_pin_moves_and_extras_and_python_stay(tmp_path: Path) -> None:
+    p = plan_for(tmp_path)
+    assert p.refusal == "" and p.new == NEWER
+    assert p.command == [
+        "uv", "tool", "install", f"brain-core-mcp[vectors]=={NEWER}",
+        "--python", "3.14", "--upgrade-package", "brain-core-mcp",
+    ]  # fmt: skip
+    assert "--force" not in p.command  # --force once dropped [vectors]: recall went to keywords
+    assert p.restore == [
+        "uv", "tool", "install", f"brain-core-mcp[vectors]=={__version__}", "--python", "3.14",
+    ]  # fmt: skip
+    assert p.checks == ("torch", "sentence_transformers", "numpy")
+    assert p.brain == Path("/home/u/.local/bin/brain")
+
+
+def test_no_pin_stays_unpinned_and_with_entries_are_kept(tmp_path: Path) -> None:
+    p = plan_for(tmp_path, UNPINNED_WITH)
+    assert p.command == [
+        "uv", "tool", "install", "brain-core-mcp", "--with", "anthropic>=1.0",
+        "--upgrade-package", "brain-core-mcp",
+    ]  # fmt: skip
+    assert p.checks == ()
+
+
+def test_dry_run_prints_the_command_quoted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tools, env = tool(tmp_path, PINNED)
+    ps = (
+        f"  10     9 {env}/bin/python /home/u/.local/bin/brain update\n"
+        "  21     1 /x/python /home/u/.local/bin/brain serve\n"
+    )
+    fake = Fake({"tool dir": (0, f"{tools}\n", ""), "ps -A": (0, ps, "")})
+    monkeypatch.setattr(self_update, "run", fake)
+    monkeypatch.setattr(update, "latest", lambda timeout=5.0: NEWER)
+    monkeypatch.setattr(sys, "prefix", str(env))
+    r = CliRunner().invoke(app, ["update"])
+    assert r.exit_code == 0, r.output
+    quoted = "'brain-core-mcp[vectors]==99.0.0'"  # [vectors] is a glob to zsh unquoted
+    assert r.output.splitlines() == [
+        f"brain-core {__version__} -> {NEWER} on PyPI",
+        "installed as: brain-core-mcp[vectors]==0.20.0, Python 3.14",
+        f"would run: uv tool install {quoted} --python 3.14 --upgrade-package brain-core-mcp",
+        f"then: check that `brain version` says {NEWER} and that torch, sentence_transformers, "
+        "numpy import, and stop the embed worker",
+        f"1 brain server(s) running (pid 21): each keeps {__version__} until Claude Code or the "
+        "desktop app restarts",
+        "dry run: nothing installed. Run `brain update --apply` to install.",
+    ]
+    assert not [c for c in fake.calls if "install" in c]
+
+
+def test_refused_while_another_install_runs(tmp_path: Path) -> None:
+    others = [
+        (50, 1, "/home/u/.local/bin/uv tool install brain-core-mcp[vectors]==0.20.1"),
+        (51, 1, "uv tool upgrade --all"),
+        (52, 1, "/x/python /home/u/.local/bin/brain update --apply"),
+    ]
+    for proc in others:
+        p = plan_for(tmp_path / str(proc[0]), procs=[proc])
+        assert f"another install is running (pid {proc[0]}" in p.refusal
+    # the shell that ran this very command names it too: that is not another install
+    mine = [(9, 1, "zsh -c brain update --apply"), (10, 9, "/x/python /x/brain update --apply")]
+    harmless = [(60, 1, "uv tool install ruff"), (61, 1, "brain update")]
+    assert plan_for(tmp_path / "own", procs=mine + harmless).refusal == ""
+    unread = self_update.plan(NEWER, *tool(tmp_path / "unread", PINNED), None, 10)
+    assert "process list cannot be read" in unread.refusal
+
+
+def test_refusals_change_nothing(tmp_path: Path) -> None:
+    p = plan_for(tmp_path / "git", GIT)
+    assert "installed from git https://github.com/xy-claude/brain-core?rev=v0.20.0" in p.refusal
+    assert f"uv tool install 'brain-core-mcp[vectors]=={NEWER}' --python 3.12" in p.refusal
+    assert p.command == []
+    assert "PyPI could not be asked" in plan_for(tmp_path / "offline", latest=None).refusal
+    assert "PyPI could not be asked" in plan_for(tmp_path / "odd", latest="soon").refusal
+    tools, _env = tool(tmp_path / "other", PINNED)
+    elsewhere = self_update.plan(NEWER, tools, tmp_path / "venv", [], 10)
+    assert "not from the uv tool install" in elsewhere.refusal
+    assert "not a `uv tool` install" in self_update.plan(NEWER, None, tmp_path, [], 10).refusal
+
+
+def test_up_to_date_installs_nothing(tmp_path: Path) -> None:
+    p = plan_for(tmp_path, latest=__version__)
+    assert (p.refusal, p.command) == ("", [])
+    assert p.lines == [f"brain-core {__version__} is the newest on PyPI: nothing to install"]
+
+
+def answers(imports: tuple[int, str, str] = (0, "", "")) -> Fake:
+    return Fake({
+        "tool install": (0, "", ""),
+        "brain version": (0, f"{NEWER}\n", ""),
+        "-c import": imports,
+    })  # fmt: skip
+
+
+def test_apply_checks_version_and_imports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = answers()
+    monkeypatch.setattr(self_update, "run", fake)
+    lines, ok = self_update.apply(plan_for(tmp_path))
+    assert ok, lines
+    assert [c[:3] for c in fake.calls] == [
+        ["uv", "tool", "install"],
+        ["/home/u/.local/bin/brain", "version"],
+        [str(tmp_path / "tools/brain-core-mcp/bin/python"), "-c",
+         "import torch, sentence_transformers, numpy"],
+    ]  # fmt: skip
+    assert lines == [
+        f"installed brain-core {NEWER} (torch, sentence_transformers, numpy import)",
+        "embed worker: not running",
+        f"Restart Claude Code and the Claude desktop app: until then they run {__version__}.",
+    ]
+
+
+def test_import_check_failing_says_how_to_go_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools, env = tool(tmp_path, PINNED)
+    fake = Fake({
+        "tool dir": (0, f"{tools}\n", ""),
+        "ps -A": (0, "", ""),
+        "tool install": (0, "", ""),
+        "brain version": (0, f"{NEWER}\n", ""),
+        "-c import": (1, "", "Traceback ...\nModuleNotFoundError: No module named 'torch'\n"),
+    })  # fmt: skip
+    monkeypatch.setattr(self_update, "run", fake)
+    monkeypatch.setattr(update, "latest", lambda timeout=5.0: NEWER)
+    monkeypatch.setattr(sys, "prefix", str(env))
+    r = CliRunner().invoke(app, ["update", "--apply"])
+    assert r.exit_code == 1
+    assert (
+        "ERROR: torch, sentence_transformers, numpy do not all import: "
+        "ModuleNotFoundError: No module named 'torch'"
+    ) in r.output
+    assert (
+        f"to go back to {__version__}: uv tool install "
+        f"'brain-core-mcp[vectors]=={__version__}' --python 3.14"
+    ) in r.output
+    installs = [c for c in fake.calls if c[:3] == ["uv", "tool", "install"]]
+    assert len(installs) == 1 and "--force" not in installs[0]
+
+
+def test_a_failed_install_checks_nothing_more(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = Fake({"tool install": (2, "", "")})
+    monkeypatch.setattr(self_update, "run", fake)
+    lines, ok = self_update.apply(plan_for(tmp_path))
+    assert not ok and lines[0] == "ERROR: the install exited 2" and len(fake.calls) == 1
+    fake = answers()
+    fake.answers["brain version"] = (0, f"{__version__}\n", "")
+    monkeypatch.setattr(self_update, "run", fake)
+    lines, ok = self_update.apply(plan_for(tmp_path / "old"))
+    assert not ok and lines[0] == f"ERROR: `brain version` says {__version__}, not {NEWER}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the embed worker needs Unix sockets")
+def test_stop_worker_stops_the_lock_holder(tmp_path: Path) -> None:
+    from brain_core.embed import home
+
+    assert self_update.stop_worker() == "not running"  # no lock file
+    home().mkdir(parents=True)
+    lock = home() / "embed.lock"
+    lock.write_text("1")  # a lock file no worker holds: pid 1 is never signalled
+    assert self_update.stop_worker() == "not running"
+    holder = subprocess.Popen(  # stands in for the worker: holds the lock, its pid inside
+        [
+            sys.executable, "-c",
+            "import fcntl, os, sys, time\n"
+            "f = open(sys.argv[1], 'a+'); fcntl.flock(f, fcntl.LOCK_EX)\n"
+            "f.truncate(0); f.write(str(os.getpid())); f.flush()\n"
+            "print('ready', flush=True); time.sleep(60)",
+            str(lock),
+        ],
+        stdout=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "ready"
+        said = self_update.stop_worker()
+        assert said.startswith(f"stopped (pid {holder.pid})")
+        assert holder.wait(timeout=10) == -signal.SIGTERM
+    finally:
+        holder.kill()
