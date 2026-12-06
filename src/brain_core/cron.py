@@ -1,9 +1,10 @@
 """The cron engine: what the brain does while nobody is talking to it.
 
 ``brain daily`` (Tier 1, pure Python, no LLM): writes ``vault/daily_brief.md`` for the next
-``brain_session('start')``, appends a health line, backs up Hindsight. ``brain weekly``:
-archives session files older than 30 days into monthly folders with a summary, refreshes the
-Hindsight mental models. ``brain cron install`` registers both as launchd agents on macOS.
+``brain_session('start')``, appends a health line, backs up the journal. ``brain weekly``:
+archives session files older than 30 days into monthly folders with a summary, drafts rules,
+rewrites the mental models and dreams when configured. ``brain cron install`` registers both
+as launchd agents on macOS.
 """
 
 from __future__ import annotations
@@ -30,7 +31,6 @@ from brain_core import derive, dream, models, traits, update
 from brain_core.config import find_config
 from brain_core.session import _sections
 from brain_core.status import _frontmatter
-from brain_core.stores.hindsight import HindsightStore
 from brain_core.stores.transcripts import TranscriptStore
 from brain_core.stores.vault import _DECISION, VaultStore, _parse_date, redact
 from brain_core.stores.vault import read_text as _read
@@ -40,9 +40,6 @@ if TYPE_CHECKING:
 
 REINFORCE_DAYS = (1, 3, 7, 30)  # spaced repetition for decisions
 DRAFT_AFTER = 3  # unpromoted corrections on one theme before a draft rule is written
-REFLECT_QUERY = (
-    "Across recent sessions, what should change in how I work? Name the pattern and the evidence."
-)
 HOT_DAYS = 14
 STALE_DAYS = 30
 ARCHIVE_DAYS = 30
@@ -103,7 +100,6 @@ def daily(agent: Agent, today: date | None = None, shadow: bool = False) -> dict
             "shadow_of": str(live),
             "missing_sections": missing,
             "health": "shadow run: no health line, no backup",
-            "backup": "skipped (shadow)",
         }
     up = sum(1 for s in status["stores"].values() if s["ok"])
     line = (
@@ -121,7 +117,6 @@ def daily(agent: Agent, today: date | None = None, shadow: bool = False) -> dict
         "brief_tokens": len(brief) // 4 if cfg.cron.brief else 0,
         "health": line[2:],
     }
-    out["backup"] = backup(agent, today) if cfg.cron.backup.enabled else "disabled"
     out["journal_backup"] = journal
     out["update"] = status.get("update") or (
         "up to date" if cfg.cron.update_check else "check disabled (cron.update_check: false)"
@@ -392,13 +387,6 @@ def _growth(agent: Agent, root: Path, today: date) -> str:
             f"- draft rule `{p.name}` waits for your decision "
             "→ approve into a rule file, or delete it"
         )
-    latest = _latest_reflection(root / "knowledge" / "_reflections.md")
-    if latest and (today - latest).days <= 7:
-        lines.append(
-            f"- `brain weekly` wrote a reflection on {latest.isoformat()} "
-            "→ read knowledge/_reflections.md; "
-            "cite a vault source before acting on it"
-        )
     misses = [
         e
         for e in agent.recent_events(event_type="recall_miss", limit=200)
@@ -506,38 +494,6 @@ def rule_drafts(root: Path, today: date) -> list[str]:
         )
         written.append(str(p))
     return written
-
-
-def reflect(agent: Agent, today: date) -> str:
-    """One Hindsight reflection a week, appended to knowledge/_reflections.md as unverified."""
-    h = next((s for s in agent.stores if isinstance(s, HindsightStore)), None)
-    if h is None:
-        return "no hindsight"
-    try:
-        res = h.call("reflect", query=REFLECT_QUERY, budget="mid")
-    except Exception as e:
-        return f"error: {str(e)[:80]}"
-    text = (res.get("text") or res.get("answer") or "") if isinstance(res, dict) else str(res)
-    text = " ".join(str(text).split())[:1500]
-    if not text:
-        return "empty"
-    p = _vault(agent).root / "knowledge" / "_reflections.md"
-    if not p.exists():
-        p.write_text(
-            "# Reflections (written by `brain weekly`)\n\n_Unverified synthesis from Hindsight "
-            "reflect. Cite a vault source before acting on any line._\n",
-            encoding="utf-8",
-        )
-    with p.open("a", encoding="utf-8") as f:
-        f.write(f"\n## {today.isoformat()}\n\n{text}\n")
-    return "written"
-
-
-def _latest_reflection(path: Path) -> date | None:
-    dates = [
-        d for ln in _read(path).splitlines() if ln.startswith("## ") and (d := _parse_date(ln[3:]))
-    ]
-    return max(dates) if dates else None
 
 
 def _track_pending(data_dir: Path, pending: list[list[str]], today: date) -> dict[str, int]:
@@ -678,40 +634,6 @@ def newest_journal_backup(agent: Agent) -> date | None:
     return max(days) if days else None
 
 
-def backup(agent: Agent, today: date | None = None) -> str:
-    cfg = agent.config.cron.backup
-    if not any(isinstance(s, HindsightStore) for s in agent.stores):
-        # hindsight-admin starts the database it backs up, and the prune below deletes old
-        # dumps: neither may happen for an agent that does not use Hindsight
-        return "skipped: no hindsight store configured"
-    admin = _admin()
-    if admin is None:
-        return "skipped: hindsight-admin not found"
-    out_dir = Path(cfg.dir).expanduser()
-    out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / f"hindsight-{(today or date.today()).isoformat()}.zip"
-    env = {**os.environ, "HINDSIGHT_API_DATABASE_URL": cfg.database_url}
-    cp = subprocess.run(
-        [admin, "backup", str(target)], capture_output=True, text=True, env=env, timeout=600
-    )
-    if cp.returncode != 0:
-        return f"failed: {(cp.stderr or cp.stdout).strip()[-200:]}"
-    old = sorted(out_dir.glob("hindsight-*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)[
-        cfg.keep :
-    ]
-    for p in old:
-        p.unlink()
-    size = target.stat().st_size // 1024
-    return f"ok: {target.name} ({size} KB), kept {cfg.keep}, pruned {len(old)}"
-
-
-def _admin() -> str | None:
-    found = shutil.which("hindsight-admin")
-    exe = "hindsight-admin.exe" if sys.platform == "win32" else "hindsight-admin"
-    fallback = Path("~/.local/bin").expanduser() / exe
-    return found or (str(fallback) if fallback.exists() else None)
-
-
 # ── weekly ────────────────────────────────────────────────────────────────────
 
 
@@ -719,22 +641,9 @@ def weekly(agent: Agent, today: date | None = None) -> dict[str, Any]:
     today = today or date.today()
     vault = _vault(agent)
     moved = consolidate(vault.root / "sessions", today)
-    refreshed: dict[str, str] = {}
-    h = next((s for s in agent.stores if isinstance(s, HindsightStore)), None)
-    for mid in agent.config.session.mental_models:
-        if h is None:
-            refreshed[mid] = "no hindsight"
-            continue
-        try:
-            h.call("refresh_mental_model", mental_model_id=mid)
-            refreshed[mid] = "refreshed"
-        except Exception as e:
-            refreshed[mid] = f"error: {str(e)[:80]}"
     return {
         "archived": moved,
-        "mental_models": refreshed,
         "rule_drafts": rule_drafts(vault.root, today),
-        "reflection": reflect(agent, today),
         # a full rebuild once a week: small updates drift, a fresh read does not
         "models": models.refresh(agent, force=True, today=today) if agent.config.models else {},
         "dream": _weekly_dream(agent),

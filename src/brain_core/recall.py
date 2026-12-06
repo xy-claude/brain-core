@@ -1,6 +1,6 @@
 """``brain_recall``: one query across every store, deduplicated, ranked, capped.
 
-Stores that rank by query themselves (the record index, Hindsight, SQLite FTS) are asked with
+Stores that rank by query themselves (the record index, SQLite FTS) are asked with
 the query. A record from the index carries its bm25 score, and all of them share one scale, so
 they are ranked by it. A store that only filters (the graph, a vault with no index) is read
 whole and scored here by token overlap. A store that raises is reported in ``stores`` and never
@@ -167,7 +167,7 @@ def brain_recall(
     clock = time.perf_counter()
     stage: dict[str, float] = timings if timings is not None else {}
     names = [s.name for s in stores]
-    asked = [s for s in stores if getattr(s, "recall", True)]  # a store can opt out of recall
+    asked = list(stores)
     # the vault's index holds every fact and pattern as its file has it now; the SQLite copy
     # never learns of a hand edit. So beside such an index it answers only for the rows no
     # file ever held, unless it is asked by name or the vault cannot be read. It is asked
@@ -221,7 +221,7 @@ def brain_recall(
         found[store.name] = []
         began = time.perf_counter()
         try:
-            # a store that ranks the whole bank by query (Hindsight) is asked once, not per kind
+            # a store that ranks every kind by query (the transcripts) is asked once, not per kind
             whole = bool(getattr(store, "whole", False))
             for kind in kinds[:1] if whole else kinds:
                 want = (offset + limit) * 2 if ranked else 10**6

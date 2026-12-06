@@ -1,5 +1,5 @@
-"""The 0.19.0 review: a retired record stays out after the judge, Hindsight takes an episode, a
-deleted repair proposal does not come back, a judged miss can be repaired, a relation can be
+"""The 0.19.0 review: a retired record stays out after the judge, a deleted repair proposal
+does not come back, a judged miss can be repaired, a relation can be
 retired, and a duplicate save can still say when the fact stopped being true."""
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from typer.testing import CliRunner
 from brain_core import Agent, cron
 from brain_core.cli.main import app
 from brain_core.recall import brain_recall
-from brain_core.stores.hindsight import CONTEXTS
 
 runner = CliRunner()
 
@@ -36,10 +35,6 @@ def test_a_retired_replacement_stays_out_when_the_judge_runs(tmp_path: Path) -> 
     with _agent(tmp_path) as agent:
         out = brain_recall(agent.stores, "north depot gate code", fmt="detailed", judge=judge)
     assert all(not r["id"].startswith(new["id"][:16]) for r in out["results"]), out["results"]
-
-
-def test_hindsight_takes_an_episode() -> None:
-    assert "episode" in CONTEXTS
 
 
 def test_a_deleted_repair_proposal_is_not_staged_again(tmp_path: Path) -> None:

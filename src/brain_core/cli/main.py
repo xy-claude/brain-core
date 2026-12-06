@@ -57,11 +57,11 @@ def init_cmd(
     ] = None,
     lite: Annotated[
         bool,
-        typer.Option("--lite", help="Vault + SQLite only, no Hindsight; upgrade later."),
+        typer.Option("--lite", help="Kept for old scripts; since 0.23.0 every install is lite."),
     ] = False,
 ) -> None:
     """Write a whole agent: brain.yaml, CLAUDE.md, rules, skills, hooks, .mcp.json, vault."""
-    init_agent(name=name, path=path, force=force, user=user, profile=profile, lite=lite)
+    init_agent(name=name, path=path, force=force, user=user, profile=profile)
 
 
 @app.command("adopt")
@@ -74,17 +74,9 @@ def adopt_cmd(
     user: Annotated[
         str, typer.Option("--user", help="How the agent addresses its user.")
     ] = "the user",
-    bank: Annotated[
-        str | None, typer.Option("--bank", help="Hindsight bank; omit for lite.")
-    ] = None,
-    hindsight_url: Annotated[str, typer.Option("--hindsight-url")] = "http://127.0.0.1:8888",
-    mental_model: Annotated[
-        list[str] | None, typer.Option("--mental-model", help="Repeatable.")
-    ] = None,
     peers: Annotated[
         str | None, typer.Option("--peers", help="Glob of other agents' sync files.")
     ] = None,
-    queue: Annotated[str | None, typer.Option("--queue", help="Hindsight queue file.")] = None,
     marker: Annotated[str | None, typer.Option("--marker", help="Clean-close marker file.")] = None,
     transcripts: Annotated[str, typer.Option("--transcripts")] = "~/.claude/projects",
     rules: Annotated[
@@ -106,11 +98,7 @@ def adopt_cmd(
             name=name or path.resolve().name,
             user=user,
             vault=vault.expanduser().resolve(),
-            bank=bank,
-            hindsight_url=hindsight_url,
-            mental_models=mental_model,
             peers=peers,
-            queue=queue,
             marker=marker,
             transcripts=transcripts,
             rules=[r.strip() for r in rules.split(",") if r.strip()],
@@ -158,7 +146,7 @@ def daily_cmd(
         ),
     ] = False,
 ) -> None:
-    """Tier 1 cron: write the daily brief, a health line, and back up Hindsight."""
+    """Tier 1 cron: write the daily brief, a health line, and back up the journal."""
     from brain_core.cron import daily
 
     with _open(path) as agent:
@@ -171,7 +159,6 @@ def daily_cmd(
         for m in miss:
             typer.echo(f"  missing: {m}")
     typer.echo(f"health: {out['health']}")
-    typer.echo(f"backup: {out['backup']}")
     if "journal_backup" in out:
         typer.echo(f"journal backup: {out['journal_backup']}")
     if "update" in out:
@@ -179,7 +166,7 @@ def daily_cmd(
     for n, line in out.get("models", {}).items():
         typer.echo(f"model {n}: {line}")
     # a scheduled run has no reader: a failed backup must show as a failed job, not a quiet line
-    if any(str(out.get(k, "")).startswith("failed") for k in ("backup", "journal_backup")):
+    if str(out.get("journal_backup", "")).startswith("failed"):
         typer.echo("ERROR: a backup failed (see above)", err=True)
         raise typer.Exit(code=1)
 
@@ -188,13 +175,12 @@ def daily_cmd(
 def weekly_cmd(
     path: Annotated[Path, typer.Argument(help="Agent directory or brain.yaml.")] = Path(),
 ) -> None:
-    """Tier 2 cron: archive sessions older than 30 days, refresh Hindsight mental models, dream."""
+    """Tier 2 cron: archive sessions older than 30 days, draft rules, rewrite models, dream."""
     from brain_core.cron import weekly
 
     with _open(path) as agent:
         out = weekly(agent)
     typer.echo(f"archived: {out['archived'] or 'nothing'}")
-    typer.echo(f"mental models: {out['mental_models']}")
     for n, line in out.get("models", {}).items():
         typer.echo(f"model {n}: {line}")
     d = out.get("dream", "off")
@@ -276,61 +262,6 @@ def _open(path: Path, quiet: bool = False) -> Agent:
             typer.echo(f"ERROR: no brain.yaml at {Path.cwd()} or in a folder above it", err=True)
         raise typer.Exit(code=1)
     return Agent.from_config(cfg)
-
-
-@app.command("hindsight")
-def hindsight_cmd(
-    action: Annotated[str, typer.Argument(help="install | status")],
-    dashboard: Annotated[
-        bool, typer.Option("--dashboard", help="Also install the control-plane UI on :9999.")
-    ] = False,
-    provider: Annotated[
-        str,
-        typer.Option(
-            "--provider",
-            help="LLM provider: anthropic (default) | openai | claude-code (personal use only)",
-        ),
-    ] = "anthropic",
-    model: Annotated[str, typer.Option("--model")] = "claude-sonnet-5-5",
-    api_key_env: Annotated[
-        str | None, typer.Option("--api-key-env", help="Env var holding the provider key.")
-    ] = None,
-    port: Annotated[int, typer.Option("--port")] = 8888,
-    dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Write plists only; no install, no launchctl.")
-    ] = False,
-    launch_dir: Annotated[
-        Path | None, typer.Option("--launch-dir", help="Default ~/Library/LaunchAgents.")
-    ] = None,
-    wait: Annotated[
-        float,
-        typer.Option("--wait", help="Seconds to wait for /health; the first start downloads."),
-    ] = 120.0,
-) -> None:
-    """Install the self-hosted Hindsight server as a background service (launchd, systemd
-    --user, or a logon entry on Windows), or report its health."""
-    from brain_core import installer
-
-    if action == "status":
-        typer.echo(f"hindsight on :{port}: {'healthy' if installer.health(port) else 'DOWN'}")
-        return
-    if action != "install":
-        typer.echo("action must be install | status", err=True)
-        raise typer.Exit(code=1)
-    out = installer.install_hindsight(
-        port=port,
-        provider=provider,
-        model=model,
-        api_key_env=api_key_env,
-        dashboard=dashboard,
-        run=not dry_run,
-        launch_dir=launch_dir,
-        wait=wait,
-    )
-    for k, v in out.items():
-        typer.echo(f"  {k}: {v}")
-    if out.get("service", "").startswith("not healthy"):
-        raise typer.Exit(code=1)
 
 
 @app.command("graph")
@@ -714,7 +645,7 @@ def _rebuilt_differs(agent: Agent, live: dict[str, list[Any]]) -> list[str]:
         agent.journal.db.backup(target)
         target.close()
         stores = agent.config.stores.model_copy(
-            update={"hindsight": None, "transcripts": None, "graph": None, "vectors": None}
+            update={"transcripts": None, "graph": None, "vectors": None}
         )
         cfg = agent.config.model_copy(update={"stores": stores})
         db = Database.connect(tmp / "brain.db")
@@ -1098,6 +1029,11 @@ def doctor_cmd(
         return
     with _open(path) as agent:
         typer.echo(f"Agent: {agent.name}  config: {agent.config_path}")
+        if removed := agent.config._removed:
+            typer.echo(
+                f"  ignored    {', '.join(removed)}: ignored since 0.23.0 (Hindsight support "
+                "removed); they can be deleted from brain.yaml"
+            )
         st = agent.brain_status()
         old = unmasked(agent, remask=remask)
         kept = backups_unmasked(agent)

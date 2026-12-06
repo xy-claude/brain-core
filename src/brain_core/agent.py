@@ -48,7 +48,6 @@ from brain_core.storage.migrator import migrate
 from brain_core.stores import (
     ArchiveStore,
     GraphStore,
-    HindsightStore,
     NotesStore,
     SqliteStore,
     Store,
@@ -160,7 +159,7 @@ class Agent:
 
     @property
     def stores(self) -> list[Store]:
-        """Every configured store (v0.2). SQLite first, then vault, Hindsight, graph as set."""
+        """Every configured store (v0.2). SQLite first, then vault, graph and the rest as set."""
         if self._stores is None:
             s = self._config.stores
             self._stores = [SqliteStore(self._db)]
@@ -171,10 +170,6 @@ class Agent:
                 self._stores.append(
                     VaultStore(self.resolve(s.vault), owner=self.name.lower(), index=index)
                 )
-            if s.hindsight:
-                h = HindsightStore(s.hindsight.url, s.hindsight.bank, self.name)
-                h.recall = s.hindsight.recall
-                self._stores.append(h)
             # relations table in brain.db, always on; beside a vault a mirror of relations.md
             md = self.resolve(s.vault) / "relations.md" if s.vault else None
             self._stores.append(GraphStore(self._db, md))

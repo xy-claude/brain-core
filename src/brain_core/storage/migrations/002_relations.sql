@@ -1,6 +1,6 @@
 -- 002_relations: the entity graph lives in SQLite (M17). Replaces the Kuzu CLI store.
 -- One row per (subject, predicate, object); id is the sha256 of "S —[p]→ O" so it matches
--- the vault/Hindsight record id for the same relation.
+-- the vault record id for the same relation.
 
 CREATE TABLE IF NOT EXISTS relations (
     id TEXT PRIMARY KEY,

@@ -14,11 +14,10 @@ TODAY = date(2026, 11, 2)
 
 
 class RankedStore(MemoryStore):
-    """A store that orders by query itself (like Hindsight) and ignores kind."""
+    """A store that orders by query itself and ignores kind."""
 
-    name = "hindsight"
+    name = "ranked"
     ranked = True
-    recall = True
 
     def read(self, kind: Kind, query: str | None = None, limit: int = 50) -> list[Record]:
         return self.records[:limit] if kind == "fact" else []
@@ -63,7 +62,7 @@ def test_merges_dedups_and_ranks_by_overlap() -> None:
     assert texts[0].startswith("Hindsight self-hosted: LaunchAgent")
     assert texts.count(texts[0]) == 1, "same record from two stores must appear once"
     assert "github" not in " ".join(texts).lower()
-    assert out["stores"] == {"vault": 3, "hindsight": 0}  # "self-host" matches by part
+    assert out["stores"] == {"vault": 3, "ranked": 0}  # "self-host" matches by part
     assert set(out["results"][0]) == {"name", "kind", "date", "source", "text"}
 
 
@@ -72,8 +71,8 @@ def test_scope_by_kind_and_by_store() -> None:
     assert [r["kind"] for r in out["results"]] == ["decision"]
     h = RankedStore()
     h.write("fact", "hindsight note from hindsight", when=TODAY)
-    out = brain_recall([vault(), h], "hindsight", scope="hindsight", fmt="detailed", today=TODAY)
-    assert {r["store"] for r in out["results"]} == {"hindsight"} and "score" in out["results"][0]
+    out = brain_recall([vault(), h], "hindsight", scope="ranked", fmt="detailed", today=TODAY)
+    assert {r["store"] for r in out["results"]} == {"ranked"} and "score" in out["results"][0]
     with pytest.raises(ValueError, match="scope must be"):
         brain_recall([vault()], "x", scope="nope")
 
@@ -147,13 +146,3 @@ def test_offset_pages_through_the_ranked_list() -> None:
     assert past["results"] == [] and "past the last result" in past["note"]
     with pytest.raises(ValueError, match="offset"):
         brain_recall([vault()], "x", offset=-1, today=TODAY)
-
-
-def test_a_store_can_opt_out_of_recall_but_answers_as_the_scope() -> None:
-    h = RankedStore()
-    h.recall = False
-    h.write("fact", "hindsight note from hindsight", when=TODAY)
-    out = brain_recall([vault(), h], "hindsight", today=TODAY)
-    assert "hindsight" not in out["stores"] and out["results"]
-    own = brain_recall([vault(), h], "hindsight", scope="hindsight", today=TODAY)
-    assert own["stores"] == {"hindsight": 1}

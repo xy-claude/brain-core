@@ -1,20 +1,18 @@
-name: windows-hindsight
-# The real thing on Windows, end to end: install Hindsight as the logon service, wait for /health,
-# run the install again (the restart path). Slow: it downloads Postgres and an embedding model, so
-# it runs only when the installer changes, or by hand.
+name: windows-installer
+# install.ps1 on Windows, end to end: uv, brain, an agent, scheduled tasks, the desktop entry and
+# Claude Code, then a second run. Slow, so it runs only when the installer changes, or by hand.
 run-name: ${{ github.event.head_commit.message || github.ref_name }}
 
 on:
   pull_request:
     branches: [main]
     paths:  # everything the Windows installer runs: a fix in cron.py once skipped this workflow
-      - src/brain_core/installer.py
       - src/brain_core/cron.py
       - src/brain_core/desktop.py
       - src/brain_core/cli/**
       - pyproject.toml
       - install.ps1
-      - .github/workflows/windows-hindsight.yml
+      - .github/workflows/windows-installer.yml
   workflow_dispatch:
 
 concurrency:
@@ -22,49 +20,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  hindsight:
-    runs-on: windows-2025
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
-        with:
-          enable-cache: true
-      - run: uv python install 3.12
-
-      - name: brain from this checkout, on PATH
-        shell: pwsh
-        run: |
-          uv tool install --from . brain-core-mcp
-          "$(uv tool dir --bin)" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-
-      - name: brain hindsight install, wait for /health
-        shell: pwsh
-        run: brain hindsight install --provider claude-code --wait 900
-
-      - name: logon entry is registered and the service answers
-        shell: pwsh
-        run: |
-          reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v brain-core-hindsight
-          brain hindsight status
-          (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8888/health).Content
-
-      - name: a second install restarts it and it is healthy again
-        shell: pwsh
-        run: brain hindsight install --provider claude-code --wait 300
-
-      - name: a full agent sees the store
-        shell: pwsh
-        continue-on-error: true  # doctor also reports cron and Claude Code, which this job does not set up
-        run: |
-          brain init CI --path "$env:RUNNER_TEMP\agent" --user ci
-          brain doctor "$env:RUNNER_TEMP\agent"
-
-      - name: service log
-        if: always()
-        shell: pwsh
-        run: Get-Content "$HOME\.config\hindsight\api.log" -Tail 80 -ErrorAction SilentlyContinue
-
   installer:
     # install.ps1 exactly as the README runs it, in Windows PowerShell 5.1 (not pwsh), with no uv
     # preinstalled and no API key: the path a real user takes. brain comes from this commit through -Ref.
@@ -77,20 +32,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: the one-liner with -Hindsight and -Desktop, under the Restricted policy a new PC ships with
+      - name: the one-liner with -Desktop, under the Restricted policy a new PC ships with
         shell: powershell
         run: |
           # the runner's own policy is permissive, which hid a uv installer that exits under
           # Restricted and took the user's window with it (2026-11-09)
           $ref = "${{ github.event.pull_request.head.sha || github.sha }}"
-          $cmd = "'policy: ' + (Get-ExecutionPolicy); & ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Atlas -User Alex -Hindsight -Desktop -Dir '$HOME\My Agents\Atlas' -Ref $ref; 'reached the end of the installer'"
+          $cmd = "'policy: ' + (Get-ExecutionPolicy); & ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Atlas -User Alex -Desktop -Dir '$HOME\My Agents\Atlas' -Ref $ref; 'reached the end of the installer'"
           $out = powershell -NoProfile -ExecutionPolicy Restricted -Command $cmd
           $out
           if (-not ($out -match "policy: Restricted")) { throw "the child did not run under Restricted" }
           if (-not ($out -match "reached the end of the installer")) { throw "the installer ended the PowerShell session" }
           if (-not ($out -match "installed uv ")) { throw "uv was not installed by our own download" }
           # progress must be on the screen, and the ending must be the truthful one
-          foreach ($line in "uv: downloaded", "Task Scheduler: creating brain-core.atlas.daily", "Claude Code: downloaded", "Install complete: every step above finished", "Hindsight         running (provider claude-code)", "scheduled tasks   created", "Claude Code       installed", "desktop app       connected; loads when Claude is next opened") {
+          foreach ($line in "uv: downloaded", "Task Scheduler: creating brain-core.atlas.daily", "Claude Code: downloaded", "Install complete: every step above finished", "scheduled tasks   created", "Claude Code       installed", "desktop app       connected; loads when Claude is next opened") {
             if (-not ($out -match [regex]::Escape($line))) { throw "missing from the installer's output: $line" }
           }
 
@@ -102,25 +57,25 @@ jobs:
           if (-not ($out -match "already initialised")) { throw "the second run did not keep the agent" }
           if (-not ($out -match "already connected")) { throw "the second run did not find the desktop entry" }
           if (-not ($out -match "Install complete: every step above finished")) { throw "the second run did not complete" }
-          # a plain run keeps what the agent was made with
-          if (-not ($out -match "made with Hindsight and keeps it")) { throw "the plain second run did not keep Hindsight" }
-          if (-not ($out -match [regex]::Escape("Hindsight         running"))) { throw "Hindsight is not running after the plain second run" }
 
-      - name: a plain install searches by words, -Lite and -Vectors still finish, and -Hindsight on that agent says how
+      - name: a plain install searches by words, -Lite and -Vectors still finish, and the removed Hindsight flags are ignored
         shell: powershell
         run: |
           foreach ($flag in "", "-Lite", "-Vectors") {
             $out = powershell -NoProfile -ExecutionPolicy Restricted -Command "& ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Quick -User Alex -Dir '$HOME\My Agents\Quick' $flag"
             $out
-            foreach ($line in "Search by words and search keys (Hindsight is opt-in", "Hindsight         not installed (opt-in", "Install complete: every step above finished") {
+            foreach ($line in "Search by words and search keys", "Install complete: every step above finished") {
               if (-not ($out -match [regex]::Escape($line))) { throw "missing from the run with '$flag': $line" }
             }
           }
           if (-not ($out -match "run on macOS and Linux only")) { throw "-Vectors on Windows did not say why it does nothing" }
-          $out = powershell -NoProfile -ExecutionPolicy Restricted -Command "& ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Quick -User Alex -Dir '$HOME\My Agents\Quick' -Hindsight"
+          # a line written before 0.23.0 still runs: each removed flag is named, a value is consumed
+          $out = powershell -NoProfile -ExecutionPolicy Restricted -Command "& ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Quick -User Alex -Dir '$HOME\My Agents\Quick' -Hindsight -Provider openai -ApiKeyEnv OPENAI_API_KEY -Dashboard"
           $out
-          if (-not ($out -match "made without Hindsight")) { throw "-Hindsight on an agent made without it did not say how to add it" }
-          if (-not ($out -match "Install complete: every step above finished")) { throw "the -Hindsight run did not complete" }
+          foreach ($old in "Hindsight", "Provider", "ApiKeyEnv", "Dashboard") {
+            if (-not ($out -match "-$old was removed in 0\.23\.0 and is ignored")) { throw "-$old was not named as removed" }
+          }
+          if (-not ($out -match "Install complete: every step above finished")) { throw "the run with the removed flags did not complete" }
 
       - name: agent, scheduled tasks and desktop entry exist
         shell: powershell

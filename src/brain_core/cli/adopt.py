@@ -37,11 +37,7 @@ def adopt_agent(
     name: str,
     user: str,
     vault: Path,
-    bank: str | None,
-    hindsight_url: str = "http://127.0.0.1:8888",
-    mental_models: list[str] | None = None,
     peers: str | None = None,
-    queue: str | None = None,
     marker: str | None = None,
     transcripts: str = "~/.claude/projects",
     rules: list[str] | None = None,
@@ -65,11 +61,7 @@ def adopt_agent(
             _yaml(
                 name,
                 vault,
-                bank,
-                hindsight_url,
-                mental_models or [],
                 peers,
-                queue,
                 marker,
                 transcripts,
                 path,
@@ -130,7 +122,7 @@ def adopt_agent(
         )
         wrote.append(target)
 
-    subs = {"name": name, "user": user, "bank": bank or "", "today": date.today().isoformat()}
+    subs = {"name": name, "user": user, "today": date.today().isoformat()}
     rendered = []
     for rule in rules if rules is not None else ["04-memory.md"]:
         src = PACK / ".claude" / "rules" / rule
@@ -186,11 +178,7 @@ def _this_brain() -> str:
 def _yaml(
     name: str,
     vault: Path,
-    bank: str | None,
-    url: str,
-    models: list[str],
     peers: str | None,
-    queue: str | None,
     marker: str | None,
     transcripts: str,
     path: Path,
@@ -204,18 +192,12 @@ def _yaml(
         "  data_dir: ./data",
         "stores:",
         f"  vault: {vault}",
-    ]
-    if bank:
-        lines += ["  hindsight:", f"    url: {url}", f"    bank: {bank}"]
-    lines += [
         f"  transcripts: {transcripts}",
         f"  transcripts_cwd: {path}",
         "session:",
-        f"  mental_models: [{', '.join(models)}]",
     ]
     if peers:
         lines.append(f"  peers: ['{peers}']")
-    lines.append(f"  queue: {queue or './data/hindsight_queue.jsonl'}")
     lines.append(f"  marker: {marker or './data/last_close.txt'}")
     up = "../" if inside else ""  # in brain/, project files are one folder up
     lines += ["status:", f"  context_files: [{up}CLAUDE.md, {up}.claude/rules/*.md]"]

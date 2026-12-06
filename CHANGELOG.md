@@ -4,6 +4,16 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+### Removed
+- **Hindsight support.** brain-core no longer writes to Hindsight, asks it on recall (`scope='hindsight'` is gone), backs it up in `brain daily`, installs or manages its service (`brain hindsight` is gone), loads or refreshes the mental models kept in it, or runs the weekly reflection (`knowledge/_reflections.md` is no longer written; an existing one is still read). The capture queue drained at session end goes with it; capture still files notes in the vault. On 75 reworded questions, Hindsight on the recall path found the same 50 as the keyword index, at about 2 s a query against about 45 ms. For search by meaning, use local vectors (`--vectors`). The memory page keeps its viewer, built on Hindsight's constellation view (MIT).
+- `brain adopt` no longer takes `--bank`, `--hindsight-url`, `--mental-model` or `--queue`.
+
+### Changed
+- **An existing brain.yaml keeps loading.** `stores.hindsight`, `session.queue`, `session.mental_models` and the `cron.backup` keys `enabled`, `dir` and `database_url` are ignored, and `brain doctor` names them as safe to delete. A Hindsight server installed earlier keeps running until you remove it; brain-core no longer manages it.
+- **The installers accept `--hindsight`, `--provider`, `--api-key-env` and `--dashboard`** (`-Hindsight`, `-Provider`, `-ApiKeyEnv`, `-Dashboard` in install.ps1) and say each was removed and is ignored. `brain init --lite` is accepted and does nothing: every install is lite.
+- **With no `models:` block, session start returns no mental models;** it read them from Hindsight.
+- The README's session diagram lists mental models, not a reflection, under `brain weekly`. The Windows installer workflow is `windows-installer.yml`, formerly `windows-hindsight.yml`.
+
 ### Fixed
 - **`brain_remember` returns the id the record is kept under.** A decision, correction or episode is kept under its title and a titled pattern under its whole bullet, so the id hashed from the bare text named no record: passed to `supersedes`, `brain retire` or `brain purge`, it found nothing.
 - **`brain purge` of a fact leaves a session note that repeats it word for word.** The two share an id; purge could refuse ("a note is not purged") or delete the note's index row while its file kept the text. It now reads and removes only the fact or pattern row, and names the note among the records that quote the text.

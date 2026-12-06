@@ -54,9 +54,7 @@ def make(tmp_path: Path) -> tuple[Agent, Path]:
     (vault / "procedures" / "old.md").write_text(
         "---\nstatus: active\nlast_validated: 2026-08-01\n---\n# Old\n"
     )
-    agent = Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml")
-    agent.stores[:] = [s for s in agent.stores if s.name != "hindsight"]
-    return agent, vault
+    return Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml"), vault
 
 
 def test_every_trait_is_reported_with_its_signals(tmp_path: Path) -> None:

@@ -9,7 +9,7 @@ How brain-core works, the first session, what is in the agent folder, and how me
 brain-core gives your Claude Code agent a memory it owns. What you tell it is kept as Markdown files on your computer, one memory per project, and found again by its words, and by its meaning when search by meaning is installed. It plugs into Claude Code through MCP (the standard way to give Claude Code new tools) with five tools: a session start and end, remember, recall, distill a source, and a health check.
 
 - **Remembers across sessions.** Each session starts with a short brief: recent decisions, facts that changed, corrections you gave.
-- **Finds things by words, and by meaning when you add it** (`--vectors` or `--hindsight` at install). Every answer names the file and date it came from, and a weak match is reported as weak instead of passed off as an answer.
+- **Finds things by words, and by meaning when you add it** (`--vectors` at install). Every answer names the file and date it came from, and a weak match is reported as weak instead of passed off as an answer.
 - **Keeps the old value when a fact changes.** The new value comes first, and the old line stays in the file.
 - **Captures what you said.** Hooks save the session as it goes, and a failed command brings back what earlier sessions did about it.
 - **One memory per project.** Each project has a `brain/` folder you can open, read and edit like any other notes.
@@ -30,8 +30,8 @@ brain-core is the opposite: local, five tools, markdown files you own, and an ev
 
 - **Sessions that start where the last one ended.** Each one opens with yesterday's brief, your decisions, the facts that changed and the corrections you gave.
 - **Five tools, not thirty.** One local MCP server the agent uses by itself.
-- **Files you can read.** Memory is markdown in a folder on your disk, indexed by SQLite and, optionally, by [Hindsight](https://github.com/vectorize-io/hindsight), a self-hosted vector memory.
-- **Nothing in someone's cloud.** Memory stays on your disk. What does go out: one version check a day to PyPI, the pages you ask it to distill, the LLM calls Hindsight makes to reason over memories (none without Hindsight, the default), and the text that the features using a model send to Anthropic: derive, dream, mental models and the model judge. [What leaves the machine](THREAT_MODEL.md#what-leaves-the-machine) lists each one and how to turn it off.
+- **Files you can read.** Memory is markdown in a folder on your disk, indexed by SQLite, with optional local vectors for search by meaning.
+- **Nothing in someone's cloud.** Memory stays on your disk. What does go out: one version check a day to PyPI, the pages you ask it to distill, and the text that the features using a model send to Anthropic: derive, dream, mental models and the model judge. [What leaves the machine](THREAT_MODEL.md#what-leaves-the-machine) lists each one and how to turn it off.
 - **Search you can check.** Every result names its file and date, a weak match is reported as weak, and recall is scored against labelled answers (the labels were written by a model and have not yet been checked by a person). The numbers, including the ones that are not flattering, are in [Does it work?](EVALS.md)
 
 It is for one person running one or more agents on their own computer. It is not a hosted service and not a team product.
@@ -41,9 +41,9 @@ It is for one person running one or more agents on their own computer. It is not
 1. **`brain init` scaffolds an agent folder.** It writes a `CLAUDE.md` with the agent's name and yours, five rule files (identity, doctrine, authority, memory, system), three skills, four hooks (a safety block, the brief at session start, capture of what you said, recall of past fixes when a command fails), an `.mcp.json`, and a visible `brain/` folder that holds `brain.yaml`, an empty vault and the data. Claude Code reads that folder as a project, so the agent knows how to use its memory from the first message.
 2. **`brain serve` runs as an MCP server inside Claude Code.** It exposes exactly five tools. The agent calls them the way it calls any other tool; you never run them by hand.
 3. **Every session has a shape.** The agent opens with `brain_session('start')`, which returns one block: today's brief, the executive state, the mental models, a recall for each of the top two missions, the inbox count, and a flag if the previous session crashed. In Claude Code a hook has already put the brief in context (at most 3,000 tokens of it), so the block does not repeat it. It closes with `brain_session('end')`, which files the day's archive and rewrites state for tomorrow.
-4. **Memory is written, not inferred.** When you say something worth keeping, the agent calls `brain_remember(text, kind)`. The text goes to the vault first, then SQLite, then Hindsight, and a relation also goes to the relations table; the reply says what each layer did. The agent can pass `keys`, the other words you might ask for that memory by, and they are saved in the vault and indexed beside the text. A duplicate is skipped. A fact whose value changed gets a `⚠ Fact changed` banner, the old line stays, and recall ranks the old value below the new one.
-5. **Recall is one query, answered from a keyword index.** `brain_recall(query)` searches one SQLite FTS5 index built from every record in the vault and your notes folders. It matches words, word forms, dates written in words, and the search keys saved with each memory, and ranks by bm25 and recency. Hindsight is asked too, unless `stores.hindsight.recall: false` turns that off. Each result names its file and date, a replaced value is marked `superseded`, and the reply is capped at 6k tokens. When nothing holds most of what was asked, the reply says `weak_match`, so the agent searches again in other words and then teaches the memory the question that missed.
-6. **Two cron jobs do the housekeeping.** `brain daily` writes the next morning's brief and backs up Hindsight. `brain weekly` archives sessions older than 30 days into a monthly summary, refreshes the mental models, and drafts a rule when the same kind of correction keeps coming back.
+4. **Memory is written, not inferred.** When you say something worth keeping, the agent calls `brain_remember(text, kind)`. The text goes to the vault first, then SQLite, and a relation also goes to the relations table; the reply says what each layer did. The agent can pass `keys`, the other words you might ask for that memory by, and they are saved in the vault and indexed beside the text. A duplicate is skipped. A fact whose value changed gets a `⚠ Fact changed` banner, the old line stays, and recall ranks the old value below the new one.
+5. **Recall is one query, answered from a keyword index.** `brain_recall(query)` searches one SQLite FTS5 index built from every record in the vault and your notes folders. It matches words, word forms, dates written in words, and the search keys saved with each memory, and ranks by bm25 and recency. Each result names its file and date, a replaced value is marked `superseded`, and the reply is capped at 6k tokens. When nothing holds most of what was asked, the reply says `weak_match`, so the agent searches again in other words and then teaches the memory the question that missed.
+6. **Two cron jobs do the housekeeping.** `brain daily` writes the next morning's brief and backs up the journal. `brain weekly` archives sessions older than 30 days into a monthly summary, refreshes the mental models, and drafts a rule when the same kind of correction keeps coming back.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/architecture-dark.png">
@@ -82,8 +82,7 @@ On day one the brief is empty and the executive state is the template. That is e
 
 ```json
 {"status": "written", "id": "9f2c…", "layers": {"vault": {"status": "written", "detail": "facts.md › System"},
-                                 "sqlite": {"status": "written"},
-                                 "hindsight": {"status": "written", "detail": "op 162bdbaa"}}}
+                                 "sqlite": {"status": "written"}}}
 ```
 
 Things to try in that first session:
@@ -106,7 +105,7 @@ Say "thanks, we're done" and it runs `brain_session('end')`. Tomorrow at 06:07 `
 │   ├── hooks/                block-dangerous-bash.sh (rm -rf, force-push, curl|sh …)
 │   └── settings.json         wires the hooks: brief at start, capture at stop and before
 │                             compaction, recall of past sessions when a command fails
-├── .mcp.json                 brain serve . + Hindsight
+├── .mcp.json                 brain serve .
 └── brain/                    the memory, in one folder you can open
     ├── brain.yaml            stores, session files, cron schedule
     ├── memory-graph.html     the memory constellation: brain graph view, refreshed at session end
@@ -132,10 +131,10 @@ Everything is markdown or SQLite. Open the vault in Obsidian, grep it, commit it
 | Tool | One call does |
 |---|---|
 | `brain_session('start')` | the whole start block: daily brief, executive state, mental models, a recall per mission, inbox count, and a flag if the last session crashed |
-| `brain_recall(query, scope, as_of)` | one query over the keyword index of the vault, any `stores.notes` folders and any `stores.archive` folders (each a path, or `{path, name}`: record ids use the name, so a moved folder keeps them) (older memory exported from another tool, ranked below your own records), plus the Claude Code transcripts of this folder and, unless switched off, Hindsight. Deduplicated, ranked by bm25 and recency, capped at 6k tokens. Each result carries its source; `weak_match` says when nothing really fits; `scope='transcript'` is what past sessions said and ran, useful on day one. With `recall: {graph: true}` (off by default since 0.18.0), a question that names an entity also walks the relations around it, two steps out: they join the ranking with their `path`, and a `claims` block says whether each was true on the day asked (`as_of`, default today) |
-| `brain_remember(text, kind, keys)` | writes vault → SQLite → Hindsight (→ relations table for a relation) and reports each layer. `keys` are extra words to find it by. Only the same words again are skipped as a duplicate. A line that differs from a held one only by values (numbers, dates, weekdays) or a negation gets a `⚠ Fact changed` banner, and the old line stays. Any other close line is written and named as `possible_change`; the same text again with `extra={'supersedes': id}` marks it as the replacement. `kind='key'` teaches an existing memory a question that missed it |
+| `brain_recall(query, scope, as_of)` | one query over the keyword index of the vault, any `stores.notes` folders and any `stores.archive` folders (each a path, or `{path, name}`: record ids use the name, so a moved folder keeps them) (older memory exported from another tool, ranked below your own records), plus the Claude Code transcripts of this folder. Deduplicated, ranked by bm25 and recency, capped at 6k tokens. Each result carries its source; `weak_match` says when nothing really fits; `scope='transcript'` is what past sessions said and ran, useful on day one. With `recall: {graph: true}` (off by default since 0.18.0), a question that names an entity also walks the relations around it, two steps out: they join the ranking with their `path`, and a `claims` block says whether each was true on the day asked (`as_of`, default today) |
+| `brain_remember(text, kind, keys)` | writes vault → SQLite (→ relations table for a relation) and reports each layer. `keys` are extra words to find it by. Only the same words again are skipped as a duplicate. A line that differs from a held one only by values (numbers, dates, weekdays) or a negation gets a `⚠ Fact changed` banner, and the old line stays. Any other close line is written and named as `possible_change`; the same text again with `extra={'supersedes': id}` marks it as the replacement. `kind='key'` teaches an existing memory a question that missed it |
 | `brain_distill(source)` | captures a URL, GitHub repo, YouTube video, PDF, file or pasted text into an immutable `raw/` folder for the agent to compile. A local file only below the workspace, the vault or a folder in `capture.allow` (default `~/Downloads`, `~/Documents`, `~/Desktop`), never a hidden one; a URL only on a public host unless `capture.private_urls: true` |
-| `brain_session('end')` | drains the queue, closes the day's session file, rewrites state and critique, writes the clean-close marker |
+| `brain_session('end')` | closes the day's session file, rewrites state and critique, writes the clean-close marker |
 
 The fifth tool is `brain_status()`, health in one call: which stores are up, how many tokens the always-loaded context costs, whether a session is open, which decisions are waiting on you, the questions memory could not answer in the last 30 days, and the twelve traits with their evidence.
 
@@ -146,7 +145,7 @@ Both. One Python package, three ways in:
 | Piece | What it is | Who uses it |
 |---|---|---|
 | `brain serve` | an MCP server that Claude Code starts from the agent's `.mcp.json` and that exposes five tools | the agent, every session, without you touching it |
-| `brain` command | a CLI: `brain init`, `brain adopt`, `brain move`, `brain update`, `brain doctor` (`--usage` for latency, reply size and misses against repairs), `brain version`, `brain index`, `brain models`, `brain graph`, `brain hindsight install`, `brain cron install`, `brain desktop`, `brain daily`, `brain weekly`, `brain retire` (a record out of plain recall, reversibly), `brain purge` (a fact's text gone for good, backed up first); and `brain brief`, `brain capture`, `brain recall`, which the hooks call (`brain lessons` is an optional fourth) | you, once at setup, then cron and the hooks |
+| `brain` command | a CLI: `brain init`, `brain adopt`, `brain move`, `brain update`, `brain doctor` (`--usage` for latency, reply size and misses against repairs), `brain version`, `brain index`, `brain models`, `brain graph`, `brain cron install`, `brain desktop`, `brain daily`, `brain weekly`, `brain retire` (a record out of plain recall, reversibly), `brain purge` (a fact's text gone for good, backed up first); and `brain brief`, `brain capture`, `brain recall`, which the hooks call (`brain lessons` is an optional fourth) | you, once at setup, then cron and the hooks |
 | `brain_core.Agent` | the Python library both of the above sit on | the eval runner, the demo script, your own scripts |
 
 ## Is it RAG? Yes: keyword RAG, built for an agent's brain
@@ -179,7 +178,7 @@ Every miss that gets repaired is a miss that does not happen again, and the repa
 | Different wording with no shared words | Misses unless the record has search keys | Strong: "car" finds "vehicle" with nothing extra saved |
 | A value that changed | The new value ranks first and the old one is marked `superseded` | Old and new look almost identical, so the old one can come back first |
 | Speed | About 45 ms a search | About 2 s on the self-hosted store measured here |
-| What you run | One SQLite file, rebuilt from the vault | An embedding model and a vector store (about 2 GB for Hindsight) |
+| What you run | One SQLite file, rebuilt from the vault | An embedding model and a vector store (about 2 GB for the self-hosted one measured here) |
 | Why a result came back | You can see it: these words matched | Hard to say: the numbers were close |
 | Large piles of text nobody wrote keys for | Weaker: it only knows the words on the page | Strong: the job it was built for |
 
@@ -188,10 +187,10 @@ Every miss that gets repaired is a miss that does not happen again, and the repa
 - A small static embedding model blended into the ranking found 113 of 143 against 110 for keywords alone: seven questions fixed and four broken, a tie. That is one small model and one way of combining the two, not a verdict on vector search.
 - That blend returned a changed value ahead of its replacement. For a memory, serving the old value is the worst kind of error.
 - Search keys closed the wording gap instead: reworded questions went from 13 of 75 found to 51 of 75, at no cost at query time.
-- Hindsight on the recall path found the same 50 of 75 at about 2 s a query against about 45 ms.
+- Hindsight, a self-hosted vector memory, found the same 50 of 75 on the recall path at about 2 s a query against about 45 ms. brain-core dropped it in 0.23.0.
 - A keyword index needs nothing installed or kept alive, so the plain install takes about a minute and the index can be deleted and rebuilt from the files (the event log and tool metrics, which only `brain.db` keeps, are lost; `brain doctor` counts them).
 
-The limit is real: about a third of reworded questions still miss, and a vector database is the better tool for a large body of documents nobody has written keys for. Hindsight stays available as an optional second store for anyone who wants one. The full table and method are in [Does it work?](EVALS.md)
+The limit is real: about a third of reworded questions still miss, and a vector database is the better tool for a large body of documents nobody has written keys for. Local vectors (`--vectors`) add an optional second search by meaning beside the keyword index for anyone who wants one. The full table and method are in [Does it work?](EVALS.md)
 
 ## Mental models
 

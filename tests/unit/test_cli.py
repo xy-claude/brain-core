@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -169,6 +170,24 @@ def test_doctor_on_fresh_agent(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.stdout
     assert "my-bot" in result.stdout
     assert "store vault" in result.stdout and "Brain:" in result.stdout
+
+
+def test_doctor_names_the_keys_removed_with_hindsight(tmp_path: Path) -> None:
+    runner.invoke(app, ["init", "old-bot", "--path", str(tmp_path)])
+    assert "ignored since 0.23.0" not in runner.invoke(app, ["doctor", str(tmp_path)]).output
+    cfg = tmp_path / "brain" / "brain.yaml"
+    old = (  # what a 0.22 brain.yaml held
+        cfg.read_text()
+        .replace("stores:\n", "stores:\n  hindsight: {url: http://127.0.0.1:8888, bank: b}\n")
+        .replace("session:\n", "session:\n  mental_models: [active-priorities]\n  queue: q.jsonl\n")
+    )
+    cfg.write_text(old + "  backup: {dir: ~/Backups/hindsight, keep: 14}\n")  # under cron:
+    r = runner.invoke(app, ["doctor", str(tmp_path)])
+    assert r.exit_code == 0, r.output
+    (line,) = [ln for ln in r.output.splitlines() if "ignored since 0.23.0" in ln]
+    for key in ("stores.hindsight", "session.queue", "session.mental_models", "cron.backup.dir"):
+        assert key in line, key
+    assert "can be deleted" in line
 
 
 def test_doctor_hints_the_old_layout(tmp_path: Path) -> None:
@@ -354,13 +373,14 @@ def test_init_writes_the_whole_pack_with_user_and_profile(tmp_path: Path) -> Non
     hook = out / ".claude" / "hooks" / "block-dangerous-bash.sh"
     assert sys.platform == "win32" or hook.stat().st_mode & 0o111, "hook must be executable"
     assert "$CMD" in hook.read_text(), "shell variables untouched by substitution"
-    assert "bank: atlas-brain" in (out / "brain" / "brain.yaml").read_text()
+    yaml_body = (out / "brain" / "brain.yaml").read_text()
+    assert "name: Atlas\n" in yaml_body and "$" not in yaml_body, "every placeholder substituted"
     md = (out / "CLAUDE.md").read_text()
     assert md.startswith("# Atlas") and "Ada's operating intelligence" in md and "$" not in md
     assert (
         "Address the user as **Ada**" in (out / "brain" / "vault" / "user_profile.md").read_text()
     )
-    assert "atlas-brain" in (out / ".mcp.json").read_text()
+    assert list(json.loads((out / ".mcp.json").read_text())["mcpServers"]) == ["brain"]
     for f in (
         "executive_state.md",
         "facts.md",
@@ -372,7 +392,7 @@ def test_init_writes_the_whole_pack_with_user_and_profile(tmp_path: Path) -> Non
     assert (out / "brain" / "data" / ".gitkeep").exists()
 
 
-# ── daily / weekly / cron / serve / hindsight wiring ─────────────────────────
+# ── daily / weekly / cron / serve wiring ─────────────────────────────────────
 
 
 def test_init_rejects_a_name_that_is_not_a_safe_identifier(tmp_path: Path) -> None:
@@ -384,11 +404,9 @@ def test_daily_and_weekly_print_the_report(tmp_path: Path, monkeypatch: pytest.M
     runner.invoke(app, ["init", "bot", "--path", str(tmp_path)])
     monkeypatch.setattr(
         "brain_core.cron.daily",
-        lambda agent: {"brief": "b.md", "brief_tokens": 12, "health": "h", "backup": "skipped"},
+        lambda agent: {"brief": "b.md", "brief_tokens": 12, "health": "h"},
     )
-    monkeypatch.setattr(
-        "brain_core.cron.weekly", lambda agent: {"archived": {}, "mental_models": {"m": "ok"}}
-    )
+    monkeypatch.setattr("brain_core.cron.weekly", lambda agent: {"archived": {}})
     out = runner.invoke(app, ["daily", str(tmp_path)])
     assert out.exit_code == 0 and "brief: b.md (~12 tokens)" in out.stdout
     out = runner.invoke(app, ["weekly", str(tmp_path)])
@@ -415,18 +433,6 @@ def test_serve_needs_a_config_then_runs_the_server(
     monkeypatch.setattr("brain_core.mcp.server.run_server", lambda p: seen.append(p))
     assert runner.invoke(app, ["serve", str(tmp_path)]).exit_code == 0
     assert seen == [tmp_path / "brain" / "brain.yaml"]
-
-
-def test_hindsight_command_reports_and_fails_on_unhealthy(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("brain_core.installer.health", lambda port: False)
-    out = runner.invoke(app, ["hindsight", "status"])
-    assert "DOWN" in out.stdout
-    monkeypatch.setattr(
-        "brain_core.installer.install_hindsight",
-        lambda **kw: {"api_key": "ANTHROPIC_API_KEY written", "service": "not healthy after 1s"},
-    )
-    out = runner.invoke(app, ["hindsight", "install", "--dry-run"])
-    assert out.exit_code == 1 and "api_key: ANTHROPIC_API_KEY written" in out.stdout
 
 
 # ── recall / failure hook ────────────────────────────────────────────────────
@@ -501,20 +507,16 @@ def test_index_loads_vault_facts_into_sqlite_with_their_date(tmp_path: Path) -> 
 # ── init --lite ──────────────────────────────────────────────────────────────
 
 
-def test_init_lite_has_no_hindsight_and_still_runs(tmp_path: Path) -> None:
+def test_init_lite_still_runs(tmp_path: Path) -> None:
     from brain_core.agent import Agent
 
     r = runner.invoke(app, ["init", "lite-bot", "--path", str(tmp_path), "--lite"])
-    assert r.exit_code == 0 and "lite" in r.stdout
-    yaml_body = (tmp_path / "brain" / "brain.yaml").read_text()
-    assert "\n  hindsight:" not in yaml_body and "  # hindsight:" in yaml_body
-    assert "mental_models: []" in yaml_body
+    assert r.exit_code == 0
     with Agent.from_config(tmp_path / "brain" / "brain.yaml") as agent:
-        assert "hindsight" not in {s.name for s in agent.stores}
         agent.brain_remember("lite agents remember too", "fact")
         assert agent.brain_recall("lite remember")["results"][0]["text"].startswith("lite agents")
         s = agent.brain_session("start", "s1")
-        assert s["mental_models"] == {"note": "hindsight not configured"}
+        assert s["mental_models"] == {}
         assert agent.brain_status()["ok"] is True
 
 
@@ -599,7 +601,7 @@ def test_doctor_names_a_backup_that_holds_text_the_mask_would_hide(
 def test_cli_derive_off_says_how_to_turn_it_on(tmp_path: Path) -> None:
     from brain_core.cli.init import init_agent
 
-    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
     r = runner.invoke(app, ["derive", "--path", str(tmp_path / "atlas")])
     assert r.exit_code == 0, r.output
     assert "derive is off: add a derive: block to brain.yaml" in r.output
@@ -716,7 +718,7 @@ def test_cli_derive_refuses_a_missing_transcript(
 def test_cli_dream_off_says_how_to_turn_it_on(tmp_path: Path) -> None:
     from brain_core.cli.init import init_agent
 
-    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
     r = runner.invoke(app, ["dream", "--path", str(tmp_path / "atlas")])
     assert r.exit_code == 0, r.output
     assert "dream is off: add a dream: block to brain.yaml" in r.output

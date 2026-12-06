@@ -2,9 +2,8 @@
 today's session file, incrementally and deduplicated.
 
 This is the floor under the agent's discipline, not a replacement for it: decisions,
-corrections, facts and patterns still need `brain_remember` with their kind. The hook never
-talks to Hindsight: captures reach it through the session queue (drained at session end);
-without a queue they stay in the vault, where recall still finds them.
+corrections, facts and patterns still need `brain_remember` with their kind. Captures stay in
+the vault, where recall finds them.
 
 `checkpoint` is the other half: after a compaction the SessionStart hook reads the stretch
 that was just summarised and puts the user's last requests, the files edited and the last
@@ -20,7 +19,6 @@ from typing import Any
 
 from brain_core.agent import Agent
 from brain_core.remember import brain_remember
-from brain_core.stores.hindsight import HindsightStore
 from brain_core.stores.transcripts import _rows
 
 _URL = re.compile(r"https?://[^\s)\]>\"']+")
@@ -131,13 +129,11 @@ def capture(agent: Agent, transcript: Path, session_id: str = "") -> dict[str, A
                 items.append((f"URL {url}", LINKS, end))
             if role == "user" and not text.startswith(("$ ", "[", "→")):
                 items.append((text[:USER_CHARS], SAID, end))
-    queue = agent.config.session.queue
-    stores = [s for s in agent.stores if not isinstance(s, HindsightStore)]
-    written, duplicate, failed, queued = 0, 0, 0, []
+    written, duplicate, failed = 0, 0, 0
     for i, (text, section, at) in enumerate(items):
         try:
             out = brain_remember(
-                stores,
+                agent.stores,
                 text,
                 "note",
                 source=f"hook:{session_id or transcript.stem}",
@@ -147,7 +143,6 @@ def capture(agent: Agent, transcript: Path, session_id: str = "") -> dict[str, A
             continue
         if out["status"] == "written":
             written += 1
-            queued.append(text)
         elif out["layers"].get("vault", {}).get("status") == "failed":
             # not filed: the cursor stays before this line, so the next run tries it again.
             # shortcut: a write that fails every time holds the cursor here, add a retry cap
@@ -156,23 +151,6 @@ def capture(agent: Agent, transcript: Path, session_id: str = "") -> dict[str, A
             break
         else:
             duplicate += 1
-    # the queue feeds Hindsight at session end; with none configured it only grew (0.18.3)
-    if queued and queue and any(isinstance(s, HindsightStore) for s in agent.stores):
-        qp = agent.resolve(queue)
-        qp.parent.mkdir(parents=True, exist_ok=True)
-        with qp.open("a", encoding="utf-8") as f:
-            for t in queued:
-                f.write(
-                    json.dumps(
-                        {
-                            "agent": agent.name,
-                            "content": t,
-                            "context": "hook-capture",
-                            "tags": ["hook"],
-                        }
-                    )
-                    + "\n"
-                )
     agent.log_event(
         "capture",
         {
@@ -190,5 +168,4 @@ def capture(agent: Agent, transcript: Path, session_id: str = "") -> dict[str, A
         "written": written,
         "duplicate": duplicate,
         "failed": failed,
-        "queued": len(queued) if queue else 0,
     }

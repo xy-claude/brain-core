@@ -1,6 +1,6 @@
 """``brain_remember``: one write, every store, in a fixed order, with per-layer status.
 
-Order: vault → sqlite → hindsight → graph (graph only for ``relation``). Beside a vault a
+Order: vault → sqlite → graph (graph only for ``relation``). Beside a vault a
 relation is a relations.md line first; the graph table mirrors it for older versions and is
 written only once the line is. Before writing, the
 vault (SQLite when there is no vault) is scanned for a near-duplicate (skipped) or a
@@ -22,7 +22,7 @@ from brain_core.stores.base import Kind, Record, Store, WriteResult, normalize, 
 from brain_core.stores.graph import relation_text, split_relation, unsafe_relation
 from brain_core.stores.vault import redact, refuses_write
 
-ORDER = ("vault", "sqlite", "hindsight", "graph")
+ORDER = ("vault", "sqlite", "graph")
 DUPLICATE = 0.8  # Jaccard at or above: a near-identical line
 CONTRADICTION = 0.5  # Jaccard at or above: close enough to be the same fact restated
 # Words whose change flips a statement rather than naming another thing: a line that differs
@@ -150,7 +150,7 @@ def brain_remember(
             "graph migrate` first, which moves them into it behind a backup; nothing was written"
         )
     # a relation the line cannot hold is refused before any store, as a secret is: else
-    # Hindsight would keep what the file and its mirror cannot
+    # another store would keep what the file and its mirror cannot
     if (
         kind == "relation"
         and vaulted
@@ -286,7 +286,7 @@ def _clashes(vault: Any, rid: str) -> dict[str, Any] | None:
 
 
 def _closest(stores: Sequence[Store], kind: Kind, text: str) -> tuple[Record, float] | None:
-    """Best Jaccard match among local stores (Hindsight is skipped: slow, and it dedups itself)."""
+    """Best Jaccard match among the stores read by kind (a store read whole is skipped)."""
     new = tokens(text)
     if not new:
         return None

@@ -40,7 +40,7 @@ def ago(days: int) -> date:
 
 
 def make(tmp_path: Path, extra: dict[str, Any] | None = None) -> Agent:
-    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
     cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
     data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
     data["stores"]["transcripts"] = str(tmp_path / "projects")

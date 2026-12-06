@@ -57,10 +57,8 @@ def full_text(r: Record) -> str:
     the rule a correction teaches can be found too. Other kinds are their own text."""
     if r.kind not in ("decision", "correction", "episode"):
         return r.text
-    # the title is already the text; `context` and `fact_type` are Hindsight's own labels
-    body = " ".join(
-        v for k, v in r.extra.items() if k not in ("title", "context", "fact_type") and v
-    )
+    # the title is already the text; `context` stays out so the scores hold as before (0.23.0)
+    body = " ".join(v for k, v in r.extra.items() if k not in ("title", "context") and v)
     return f"{r.text} — {body}" if body else r.text
 
 

@@ -133,7 +133,7 @@ def test_adopt_keeps_a_brain_folder_config(home: Path) -> None:
 
     p = _project(home)
     (home / "vault").mkdir()
-    out = adopt_agent(p, name="NEW", user="Alex", vault=home / "vault", bank=None, brain_bin="b")
+    out = adopt_agent(p, name="NEW", user="Alex", vault=home / "vault", brain_bin="b")
     assert out["brain.yaml"] == "kept"
     assert not (p / "brain.yaml").exists()  # no second, shadowed config at the root
     serve = json.loads((p / ".mcp.json").read_text())["mcpServers"]["brain"]["args"]
@@ -173,7 +173,7 @@ def test_trait_counts_the_project_rules_and_skills(tmp_path: Path) -> None:
     from brain_core import traits
     from brain_core.cli.init import init_agent
 
-    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
     with Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml") as agent:
         tr = traits.compute(agent, agent.brain_status())
     assert tr["procedural_memory"]["signals"]["rules_and_skills"]["value"] == 5 + 3
@@ -185,5 +185,5 @@ def test_adopt_force_refuses_a_brain_folder_project(home: Path) -> None:
     p = _project(home)
     (home / "vault").mkdir()
     with pytest.raises(ValueError, match=r"brain[/\\]brain\.yaml"):
-        adopt_agent(p, name="N", user="A", vault=home / "vault", bank=None, force=True)
+        adopt_agent(p, name="N", user="A", vault=home / "vault", force=True)
     assert not (p / "brain.yaml").exists() and not (p / ".mcp.json").exists()

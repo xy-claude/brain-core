@@ -47,9 +47,7 @@ def adopt(tmp_path: Path) -> tuple[Path, dict[str, object]]:
     (agent_dir / ".claude" / "rules").mkdir(parents=True)
     (agent_dir / "CLAUDE.md").write_text("# Atlas\n")
     (tmp_path / "vault").mkdir()
-    out = adopt_agent(
-        agent_dir, name="Atlas", user="Alex", vault=tmp_path / "vault", bank=None, brain_bin="b"
-    )
+    out = adopt_agent(agent_dir, name="Atlas", user="Alex", vault=tmp_path / "vault", brain_bin="b")
     return agent_dir, out
 
 
@@ -112,7 +110,7 @@ def test_adopt_reports_written_files(tmp_path: Path) -> None:
     from brain_core.cli.adopt import adopt_agent
 
     again = adopt_agent(
-        agent_dir, name="Atlas", user="Alex", vault=tmp_path / "vault", bank=None, brain_bin="b"
+        agent_dir, name="Atlas", user="Alex", vault=tmp_path / "vault", brain_bin="b"
     )
     assert again["wrote"] == []
 
@@ -157,7 +155,6 @@ def test_adopt_is_additive_and_idempotent(tmp_path: Path) -> None:
     assert rule.startswith("# Atlas — Memory") and "Alex, N items staged" in rule
     assert not (agent_dir / "CLAUDE.md").read_text().startswith("# brain")  # never touched
     with Agent.from_config(agent_dir / "brain" / "brain.yaml") as agent:
-        assert "hindsight" not in {s.name for s in agent.stores}  # no --bank → lite
         assert agent.config.session.peers == ["../*/sync.md"]
         assert agent.brain_recall("two fact")["results"][0]["source"].startswith("facts.md:")
 
@@ -181,7 +178,6 @@ def test_adopted_session_start_says_so_when_the_program_is_gone(tmp_path: Path) 
         name="Atlas",
         user="Alex",
         vault=tmp_path / "vault",
-        bank=None,
         brain_bin=str(exe),
     )
     hooks = json.loads((agent_dir / ".claude" / "settings.json").read_text())["hooks"]

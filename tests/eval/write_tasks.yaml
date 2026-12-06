@@ -1,6 +1,5 @@
-# brain_remember eval (M14): ordered scenarios against a FRESH temp vault + SQLite (+ Hindsight when
-# the config has one). Each step: the call, and what the reply must contain. `requires: hindsight`
-# steps are skipped when no Hindsight store is configured (CI).
+# brain_remember eval (M14): ordered scenarios against a FRESH temp vault + SQLite. Each step: the
+# call, and what the reply must contain.
 tasks:
   - name: new fact is written to every layer
     call: {text: "Hindsight API listens on port 8887 on this machine", kind: fact, domain: system}

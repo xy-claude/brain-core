@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import plistlib
 import subprocess
 import sys
@@ -15,30 +14,8 @@ import pytest
 
 from brain_core import Agent, cron, derive, dream
 from brain_core.cli.init import init_agent
-from brain_core.stores.hindsight import HindsightStore
 
 TODAY = date(2026, 11, 2)
-
-
-class FakeHindsight(HindsightStore):
-    def __init__(self) -> None:
-        super().__init__("http://127.0.0.1:1", "t", "T")
-        self.refreshed: list[str] = []
-
-    def call(self, tool: str, **args: Any) -> Any:
-        if tool == "refresh_mental_model":
-            self.refreshed.append(args["mental_model_id"])
-            return {"status": "ok"}
-        if tool == "recall":
-            return {"results": []}
-        if tool == "reflect":
-            return {
-                "text": "You claim done before the output is pasted.  Three corrections say so."
-            }
-        raise AssertionError(tool)
-
-    def health(self) -> tuple[bool, str]:
-        return (True, "fake")
 
 
 def make(tmp_path: Path) -> Agent:
@@ -74,17 +51,10 @@ def make(tmp_path: Path) -> Agent:
         "---\ntype: session\n---\n# Session Archive — 2026-11-01\n\n"
         "## What We Discussed\n- fresh topic\n"
     )
-    agent = Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml")
-    agent.stores[:] = [s for s in agent.stores if not isinstance(s, HindsightStore)] + [
-        FakeHindsight()
-    ]
-    return agent
+    return Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml")
 
 
-def test_daily_writes_brief_health_and_skips_backup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(cron, "_admin", lambda: None)
+def test_daily_writes_brief_and_health(tmp_path: Path) -> None:
     agent = make(tmp_path)
     with agent:
         out = cron.daily(agent, TODAY)
@@ -95,21 +65,18 @@ def test_daily_writes_brief_health_and_skips_backup(
     assert "theme `verification` has 3 corrections → promote to a rule?" in brief
     assert "wait for CI before calling a push done" in brief
     assert "## Executive State" in brief and "## Primary Objective" in brief
-    assert "- Stores: sqlite OK, vault OK, graph OK, transcripts OK, hindsight OK" in brief
+    assert "- Stores: sqlite OK, vault OK, graph OK, transcripts OK" in brief
     assert "old-page.md (62d) → `/distill --refresh old-page`" in brief
     assert "### 2026-11-01\n- fresh topic" in brief, "written lines only, no headings"
-    assert out["backup"].startswith("skipped")
     log = (tmp_path / "atlas" / "brain" / "vault" / "health_log.md").read_text()
-    assert "- 2026-11-02 ok=True stores=5/5 lint=0 context=" in log
+    assert "- 2026-11-02 ok=True stores=4/4 lint=0 context=" in log
 
 
-def test_weekly_archives_old_sessions_and_refreshes_models(tmp_path: Path) -> None:
+def test_weekly_archives_old_sessions(tmp_path: Path) -> None:
     agent = make(tmp_path)
     with agent:
         out = cron.weekly(agent, TODAY)
-    assert out["archived"] == {"2026-09": 1} and out["mental_models"] == {
-        "active-priorities": "refreshed"
-    }
+    assert out["archived"] == {"2026-09": 1}
     sessions = tmp_path / "atlas" / "brain" / "vault" / "sessions"
     assert (
         not (sessions / "2026-09-20.md").exists()
@@ -150,55 +117,13 @@ def test_cron_lines_and_crontab_merge(tmp_path: Path) -> None:
     assert cron._crontab_merge(merged, "Atlas", []) == "0 3 * * * backup.sh\n"
 
 
-def test_daily_survives_a_typo_date_in_corrections(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(cron, "_admin", lambda: None)
+def test_daily_survives_a_typo_date_in_corrections(tmp_path: Path) -> None:
     agent = make(tmp_path)
     corr = tmp_path / "atlas" / "brain" / "vault" / "corrections.md"
     corr.write_text(corr.read_text() + "\n### [2026-13-01] Typed by hand\n- **Theme:** x\n")
     with agent:
         out = cron.daily(agent, TODAY)
     assert "[2026-11-01] Claimed done without output" in Path(out["brief"]).read_text()
-
-
-def test_daily_runs_no_backup_for_an_agent_without_a_hindsight_store(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    asked: list[int] = []
-    monkeypatch.setattr(cron, "_admin", lambda: asked.append(1))  # looked for, then "not found"
-    agent = make(tmp_path)
-    with agent:
-        assert agent.config.cron.backup.enabled, "the default"
-        assert cron.daily(agent, TODAY)["backup"] == "skipped: hindsight-admin not found"
-        assert asked == [1], "an agent with a Hindsight store behaves as before"
-        agent.stores[:] = [s for s in agent.stores if not isinstance(s, HindsightStore)]
-        assert cron.daily(agent, TODAY)["backup"] == "skipped: no hindsight store configured"
-    assert asked == [1], "hindsight-admin is not even looked for"
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="runs a #!/bin/sh stand-in for hindsight-admin")
-def test_backup_keeps_only_the_newest_n(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    admin = tmp_path / "hindsight-admin"
-    admin.write_text('#!/bin/sh\n: > "$2"\n')
-    admin.chmod(0o755)
-    monkeypatch.setattr(cron, "_admin", lambda: str(admin))
-    bk = tmp_path / "bk"
-    bk.mkdir()
-    for i, day in enumerate(("2026-10-28", "2026-10-29", "2026-10-30")):
-        p = bk / f"hindsight-{day}.zip"
-        p.write_text("old")
-        os.utime(p, (1_700_000_000 + i, 1_700_000_000 + i))
-    agent = make(tmp_path)
-    agent.config.cron.backup.dir = str(bk)
-    agent.config.cron.backup.keep = 2
-    with agent:
-        out = cron.backup(agent, TODAY)
-    assert out.startswith("ok") or "hindsight-2026-11-02.zip" in out
-    assert sorted(p.name for p in bk.glob("*.zip")) == [
-        "hindsight-2026-10-30.zip",
-        "hindsight-2026-11-02.zip",
-    ]
 
 
 def test_crontab_install_status_uninstall_on_linux(
@@ -349,10 +274,7 @@ def test_weekly_removes_per_file_locks_left_by_old_versions(tmp_path: Path) -> N
     assert not (sdir / ".2026-09-20.md.lock").exists()
 
 
-def test_growth_section_names_rules_missions_and_old_pending(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(cron, "_admin", lambda: None)
+def test_growth_section_names_rules_missions_and_old_pending(tmp_path: Path) -> None:
     agent = make(tmp_path)
     vault = tmp_path / "atlas" / "brain" / "vault"
     corr = vault / "corrections.md"
@@ -419,9 +341,8 @@ def test_reinforce_lists_decisions_at_the_spaced_intervals(tmp_path: Path) -> No
     assert "Five days old" not in brief
 
 
-def test_weekly_drafts_a_rule_per_recurring_theme_and_reflects(tmp_path: Path) -> None:
+def test_weekly_drafts_a_rule_per_recurring_theme(tmp_path: Path) -> None:
     agent = make(tmp_path)
-    agent._stores = [*agent.stores, FakeHindsight()]
     out = cron.weekly(agent, TODAY)
     vault = tmp_path / "atlas" / "brain" / "vault"
     draft = vault / "procedures" / "_drafts" / "rule-verification.md"
@@ -431,13 +352,9 @@ def test_weekly_drafts_a_rule_per_recurring_theme_and_reflects(tmp_path: Path) -
     draft.write_text("edited by the agent\n")
     assert cron.weekly(agent, TODAY)["rule_drafts"] == []  # never overwritten
     assert draft.read_text() == "edited by the agent\n"
-    assert out["reflection"] == "written"
-    refl = (vault / "knowledge" / "_reflections.md").read_text()
-    assert "## 2026-11-02" in refl and "You claim done before the output is pasted. Three" in refl
+    assert not (vault / "knowledge" / "_reflections.md").exists()
     brief = Path(cron.daily(agent, TODAY)["brief"]).read_text()
-    assert (
-        "draft rule `rule-verification.md`" in brief and "wrote a reflection on 2026-11-02" in brief
-    )
+    assert "draft rule `rule-verification.md`" in brief
 
 
 def test_daily_shadow_leaves_the_live_brief_alone_and_reports_missing(tmp_path: Path) -> None:
@@ -462,7 +379,6 @@ def test_daily_shadow_leaves_the_live_brief_alone_and_reports_missing(tmp_path: 
     assert (vault / "daily_brief.shadow.md").exists()
     assert "Cron Highlights" in (vault / "daily_brief.md").read_text()  # untouched
     assert out["missing_sections"] == ["Cron Highlights — Items"]  # Hot Corrections matched by key
-    assert out["backup"].startswith("skipped")
 
 
 def test_brief_names_blocked_missions_correction_patterns_and_recall_misses(tmp_path: Path) -> None:

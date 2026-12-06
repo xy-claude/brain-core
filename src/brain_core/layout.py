@@ -30,7 +30,6 @@ _PATH_KEYS = {
     ("stores", "archive"),
     ("stores", "archive", "path"),
     ("session", "marker"),
-    ("session", "queue"),
     ("status", "context_files"),
 }
 # relative defaults a moved brain.yaml spells out, or they would point into brain/
@@ -260,8 +259,6 @@ def _paths(cfg: BrainConfig, base: Path) -> dict[str, Path]:
             out[f"stores.{name}[{i}]"] = at(r.path if isinstance(r, RootConfig) else r)
     marker = cfg.session.marker
     out["session.marker"] = at(marker) if marker else data / "last_close.txt"
-    if cfg.session.queue:
-        out["session.queue"] = at(cfg.session.queue)
     out |= {f"status.context_files[{i}]": at(g) for i, g in enumerate(cfg.status.context_files)}
     return out
 

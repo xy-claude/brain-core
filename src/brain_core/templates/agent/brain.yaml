@@ -3,9 +3,6 @@ name: $name
 
 stores:
   vault: ./vault                      # markdown memory, by kind (facts, patterns, decisions, …)
-  hindsight:                          # self-hosted Hindsight (episodic memory, vector recall)
-    url: http://127.0.0.1:8888
-    bank: $bank
   transcripts: ~/.claude/projects       # Claude Code session files of this folder, indexed read-only
   # transcripts_cwd: /path/claude/runs/in # only when Claude Code runs outside this project; a list for several
   # the entity graph is a table in data/brain.db; `graph:` only names a legacy Kuzu
@@ -15,9 +12,7 @@ stores:
   # archive: [vault/old-memory]  # older memory exported from another tool: searched, ranked below your own records
 
 session:
-  mental_models: [active-priorities]  # Hindsight mental models read at session start
   marker: ./data/last_close.txt       # clean-close marker; missing after a start = recovery
-  queue: ./data/hindsight_queue.jsonl # hook captures wait here; brain_session('end') drains them
   # peers: [../../*/brain/vault/last_standalone_session.md]  # other agents' sync files, read at session start
 
 # Mental models: briefings the agent reads at session start, written from its own records by an
@@ -33,7 +28,6 @@ status:
   context_files: [../CLAUDE.md, ../.claude/rules/*.md]   # what counts as always-loaded context
 
 cron:                                 # `brain cron install`: launchd on macOS, user crontab on Linux
-  daily: "06:07"                      # brain daily: daily brief, health line, Hindsight backup
+  daily: "06:07"                      # brain daily: daily brief, health line, journal backup
   weekly: "Sun 07:13"                 # brain weekly: archive old sessions, refresh mental models
-  backup: {dir: ~/Backups/hindsight, keep: 14}
   update_check: true                  # brain daily asks PyPI once whether a newer brain-core exists; it only tells you

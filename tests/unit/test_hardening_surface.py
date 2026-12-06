@@ -48,7 +48,7 @@ def with_models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     """A lite agent with the vector search and the model judge switched on, records waiting
     for a vector, and every way to reach a model recorded in the list returned."""
     out = tmp_path / "agent"
-    init_agent("Atlas", out, False, user="Ada", lite=True)
+    init_agent("Atlas", out, False, user="Ada")
     yaml = out / "brain" / "brain.yaml"
     yaml.write_text(
         yaml.read_text()
@@ -452,7 +452,7 @@ def test_run_api_honours_its_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_mental_model_cut_at_load_says_so(tmp_path: Path) -> None:
-    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
     cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
     cfg.write_text(
         cfg.read_text()
@@ -481,7 +481,7 @@ def test_a_mental_model_cut_at_load_says_so(tmp_path: Path) -> None:
 
 
 def test_the_model_writer_sees_undated_and_never_the_files_date(tmp_path: Path) -> None:
-    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
     cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
     cfg.write_text(
         cfg.read_text()

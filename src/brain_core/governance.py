@@ -11,8 +11,8 @@ It is a dry run unless `apply`. Applied, it first copies what it changes into
 data/backups/purge-<stamp>/ (that copy holds the text: delete it once you are sure); then sweeps
 the databases, and only then edits the vault, so a run that fails part-way can be run again. Other
 records that quote the text (a banner's "(was: ...)", a session note) are named, never deleted: they
-are records of their own. So are the backups that still hold it, and a Hindsight store, which
-brain-core cannot reach into. Claude Code's own transcript files are not brain-core's to edit.
+are records of their own. So are the backups that still hold it. Claude Code's own transcript
+files are not brain-core's to edit.
 The memory page (memory-graph.html), when there is one, is written again without the record.
 """
 
@@ -30,7 +30,6 @@ from brain_core import graph_view
 from brain_core.backup import backup_db, private_file, stamp
 from brain_core.remember import _TITLE
 from brain_core.stores.base import Kind, normalize
-from brain_core.stores.hindsight import HindsightStore
 from brain_core.stores.index import stored
 from brain_core.stores.vault import META, VaultStore
 
@@ -236,7 +235,7 @@ def _sweep(db_path: Path, needle: str, rid: str, brain: bool) -> None:
 
 def _holders(agent: Agent, needle: str, keep: Path) -> list[str]:
     """Files and stores beyond the swept ones that still hold the text: brain.db backups,
-    journal backups, this purge's own backup, and a Hindsight store if one is configured."""
+    journal backups and this purge's own backup."""
     from brain_core import cron
 
     raw = needle.encode("utf-8")
@@ -252,8 +251,6 @@ def _holders(agent: Agent, needle: str, keep: Path) -> list[str]:
                 out.append(str(f))
         except OSError:
             continue
-    if any(isinstance(s, HindsightStore) for s in agent.stores):
-        out.append("Hindsight: the text was retained there too; brain-core cannot delete it")
     return out
 
 

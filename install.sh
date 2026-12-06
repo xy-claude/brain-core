@@ -1,53 +1,38 @@
 #!/bin/bash
 # brain-core one-line installer (macOS and Linux; Windows uses install.ps1).
 #
-#   curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent NAME [--user Alex] [--dir ~/Agents/NAME] [--vectors] [--hindsight [--provider anthropic|openai|claude-code] [--api-key-env VAR] [--dashboard]] [--profile DIR] [--desktop] [--ref v0.4.0]
+#   curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent NAME [--user Alex] [--dir ~/Agents/NAME] [--vectors] [--profile DIR] [--desktop] [--ref v0.4.0]
 #
 # A plain install searches by words and by the search keys saved with each memory: about a minute.
 # --vectors adds local search by meaning (large: torch and a 1.3 GB embedding model).
-# --hindsight adds Hindsight, a self-hosted memory service (about 2 GB); --provider,
-# --api-key-env and --dashboard are its settings and imply it. --lite, now the default, still runs.
+# --lite, the default, still runs. --hindsight, --provider, --api-key-env and --dashboard were
+# removed in 0.23.0: a line that has them still runs, and they are ignored.
 # Idempotent: re-running skips what is already in place. Every step prints what it did.
 # It never asks for secrets. Three things stay yours: `claude` login, `gh auth login`, SSH keys.
 set -euo pipefail
 
-AGENT=""; USER_NAME="the user"; DIR=""; PROFILE=""; DASHBOARD=0; DESKTOP=0; LITE=0; REF=""; PROVIDER=""; KEY_ENV=""
-HINDSIGHT=0; VECTORS=0; HS_SETTING=0
+AGENT=""; USER_NAME="the user"; DIR=""; PROFILE=""; DESKTOP=0; REF=""; VECTORS=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --agent) AGENT="$2"; shift 2;;
     --user) USER_NAME="$2"; shift 2;;
     --dir) DIR="$2"; shift 2;;
     --profile) PROFILE="$2"; shift 2;;
-    --dashboard) DASHBOARD=1; HS_SETTING=1; shift;;
     --desktop) DESKTOP=1; shift;;
-    --lite) LITE=1; shift;;
-    --hindsight) HINDSIGHT=1; shift;;
+    --lite) shift;;  # the default: brain init gets --lite either way
+    --hindsight|--dashboard) echo "$1 was removed in 0.23.0 and is ignored" >&2; shift;;
     --vectors) VECTORS=1; shift;;
-    --provider) PROVIDER="$2"; HS_SETTING=1; shift 2;;
-    --api-key-env) KEY_ENV="$2"; HS_SETTING=1; shift 2;;
+    --provider|--api-key-env) echo "$1 was removed in 0.23.0 and is ignored" >&2; shift; [ $# -eq 0 ] || shift;;
     --ref) REF="$2"; shift 2;;
     -h|--help) sed -n '2,12p' "$0"; exit 0;;
     *) echo "unknown option: $1" >&2; exit 2;;
   esac
 done
-[ -n "$AGENT" ] || { echo "usage: install.sh --agent NAME [--user Alex] [--dir PATH] [--vectors] [--hindsight [--provider anthropic|openai|claude-code] [--api-key-env VAR] [--dashboard]] [--profile DIR] [--desktop] [--ref TAG]" >&2; exit 2; }
-[ "$LITE" = 1 ] && [ "$HINDSIGHT" = 1 ] && { echo "--lite and --hindsight ask for opposite things: keep one" >&2; exit 2; }
-# a line that sets one of Hindsight's settings asks for Hindsight; with --lite they are ignored, as before
-if [ "$LITE" = 0 ] && [ "$HS_SETTING" = 1 ]; then HINDSIGHT=1; fi
+[ -n "$AGENT" ] || { echo "usage: install.sh --agent NAME [--user Alex] [--dir PATH] [--vectors] [--profile DIR] [--desktop] [--ref TAG]" >&2; exit 2; }
 DIR="${DIR:-$HOME/Agents/$AGENT}"
 OS="$(uname -s)"
 case "$OS" in Darwin|Linux) ;; *) echo "install.sh supports macOS and Linux (got $OS). Windows: install.ps1, see the README" >&2; exit 1;; esac
 case "$AGENT" in *[!A-Za-z0-9_-]*|"") echo "--agent must be letters, digits, '-' or '_' only (got '$AGENT')" >&2; exit 2;; esac
-# Hindsight does not start for a provider whose key is missing. So with no --provider: anthropic
-# when its key is in this shell, otherwise the Claude Code login. A named provider needs its key.
-if [ -z "$PROVIDER" ]; then
-  KEY_VAR="${KEY_ENV:-ANTHROPIC_API_KEY}"
-  if [ -n "${!KEY_VAR:-}" ]; then PROVIDER=anthropic; else PROVIDER=claude-code; KEY_ENV=""; fi
-elif [ "$PROVIDER" != "claude-code" ] && [ "$HINDSIGHT" = 1 ]; then
-  KEY_VAR="${KEY_ENV:-$(echo "$PROVIDER" | tr a-z A-Z)_API_KEY}"
-  [ -n "${!KEY_VAR:-}" ] || { echo "--provider $PROVIDER needs $KEY_VAR in this shell: export it and run this line again, or leave --provider out to use your Claude Code login" >&2; exit 2; }
-fi
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -116,26 +101,18 @@ if [ -f "$CFG" ]; then
   echo "already initialised, leaving it"
   # an existing brain.yaml is never rewritten: the agent keeps the search it was made with, and a
   # flag that asks for more says how to add it
-  if grep -q '^  hindsight:' "$CFG"; then HINDSIGHT=1; echo "this agent was made with Hindsight and keeps it"
-  elif [ "$HINDSIGHT" = 1 ]; then HINDSIGHT=0; echo "this agent was made without Hindsight: brain hindsight install, then uncomment the hindsight: block in $CFG"; fi
   if [ "$VECTORS" = 1 ] && ! grep -q '^  vectors:' "$CFG"; then
     echo "local vectors for this agent: add this line under stores: in $CFG, then run brain index \"$DIR\""
     echo "  $VECTORS_LINE"
   fi
 else
-  ARGS=(init "$AGENT" --path "$DIR" --user "$USER_NAME"); [ -n "$PROFILE" ] && ARGS+=(--profile "$PROFILE"); [ "$HINDSIGHT" = 0 ] && ARGS+=(--lite)
+  # --lite is a no-op from 0.23.0; a --ref older than that writes a Hindsight store without it
+  ARGS=(init "$AGENT" --path "$DIR" --user "$USER_NAME" --lite); [ -n "$PROFILE" ] && ARGS+=(--profile "$PROFILE")
   brain "${ARGS[@]}"
   NEW_AGENT=1
 fi
 
 SEARCH=0  # whether step 6 set up a search by meaning
-if [ "$HINDSIGHT" = 1 ]; then
-  step "6/8 Hindsight (provider $PROVIDER)"
-  [ "$PROVIDER" = claude-code ] && echo "Hindsight reasons through your Claude Code login (personal use only). For an API key instead: export ANTHROPIC_API_KEY=..., then: brain hindsight install"
-  HS_ARGS=(hindsight install --provider "$PROVIDER"); [ -n "$KEY_ENV" ] && HS_ARGS+=(--api-key-env "$KEY_ENV"); [ "$DASHBOARD" = 1 ] && HS_ARGS+=(--dashboard)
-  brain "${HS_ARGS[@]}"
-  SEARCH=1
-fi
 if [ "$VECTORS" = 1 ] && [ "$NEW_AGENT" = 1 ]; then
   step "6/8 Local vectors (search by meaning)"
   CFG="$DIR/brain/brain.yaml"  # where brain init writes it
@@ -149,7 +126,7 @@ if [ "$VECTORS" = 1 ] && [ "$NEW_AGENT" = 1 ]; then
     echo "not turned on: the vector libraries do not import. Check: uv tool list --show-extras"
   fi
 fi
-if [ "$SEARCH" = 0 ]; then step "6/8 Search by words and search keys (by meaning: --vectors for local vectors, --hindsight for Hindsight)"; fi
+if [ "$SEARCH" = 0 ]; then step "6/8 Search by words and search keys (by meaning: --vectors for local vectors)"; fi
 
 step "7/8 Cron (brain daily 06:07, brain weekly Sun 07:13)"
 brain cron install "$DIR"
@@ -166,7 +143,7 @@ fi
 cat <<EOF
 
 Done. Still yours to do, once:
-  claude            # sign in to Claude Code$([ "$HINDSIGHT" = 1 ] && [ "$PROVIDER" = claude-code ] && echo "; Hindsight reasons through this login")
+  claude            # sign in to Claude Code
   gh auth login     # GitHub, if the agent pushes
   ssh-keygen ...    # keys for your GitHub accounts, if any
 

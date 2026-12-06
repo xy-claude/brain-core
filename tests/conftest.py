@@ -54,14 +54,6 @@ def _no_real_model(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _no_real_backup(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test reaches the real ``hindsight-admin``. `brain daily` runs it when it is on PATH:
-    that starts the developer's own Hindsight database and writes a dump over the backup file
-    of the test's date. A test of the backup sets its own stand-in for ``cron._admin``."""
-    monkeypatch.setattr("brain_core.cron._admin", lambda: None)
-
-
-@pytest.fixture(autouse=True)
 def _no_real_journal_backup(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:

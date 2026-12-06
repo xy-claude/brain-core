@@ -1,24 +1,24 @@
 # brain-core one-line installer (Windows 10 1809+, PowerShell 5.1 or 7).
 #
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xy-claude/brain-core/main/install.ps1))) -Agent NAME [-User Alex] [-Dir C:\Agents\NAME] [-Desktop] [-Hindsight [-Provider anthropic|openai|claude-code] [-ApiKeyEnv VAR]] [-ProfileDir DIR] [-Ref v0.22.4]
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xy-claude/brain-core/main/install.ps1))) -Agent NAME [-User Alex] [-Dir C:\Agents\NAME] [-Desktop] [-ProfileDir DIR] [-Ref v0.22.4]
 #
 # Idempotent: re-running skips what is already in place. Every step prints what it did.
 # It never asks for secrets. Two things stay yours: `claude` login and `gh auth login`.
 # A plain install searches by words and by the search keys saved with each memory: about a minute.
-# -Hindsight adds Hindsight, a memory service (about 2 GB, a few minutes) that runs in the
-# background and starts again at every logon; -Provider and -ApiKeyEnv are its settings and imply
-# it. Local vectors (-Vectors on macOS and Linux) do not run on Windows yet. -Lite, now the
-# default, still runs.
+# Local vectors (-Vectors on macOS and Linux) do not run on Windows yet. -Lite, the default, still
+# runs. -Hindsight, -Provider, -ApiKeyEnv and -Dashboard were removed in 0.23.0: a line that has
+# them still runs, and they are ignored.
 param(
   [Parameter(Mandatory = $true)][string]$Agent,
   [string]$User = "the user",
   [string]$Dir = "",
   [switch]$Lite,  # the default now: lines written before still run
-  [switch]$Hindsight,
+  [switch]$Hindsight,  # this and the three marked below: removed in 0.23.0, accepted and ignored
+  [switch]$Dashboard,  # removed
   [switch]$Vectors,  # local vectors: macOS and Linux only for now, so a note and nothing else here
   [switch]$Desktop,
-  [string]$Provider = "",
-  [string]$ApiKeyEnv = "",
+  [string]$Provider = "",  # removed
+  [string]$ApiKeyEnv = "",  # removed
   [string]$ProfileDir = "",
   [string]$Ref = ""
 )
@@ -26,17 +26,8 @@ $ErrorActionPreference = "Stop"
 # throw, never exit: the documented one-liner runs this in the user's own window, and exit closes it
 if ($Agent -notmatch '^[A-Za-z0-9_-]+$') { throw "-Agent must be letters, digits, '-' or '_' only (got '$Agent')" }
 if (-not $Dir) { $Dir = Join-Path $HOME "Agents\$Agent" }
-if ($Lite -and $Hindsight) { throw "-Lite and -Hindsight ask for opposite things: keep one" }
-# a line that sets one of Hindsight's settings asks for Hindsight; with -Lite they are ignored, as before
-if (-not $Lite -and ($Provider -or $ApiKeyEnv)) { $Hindsight = $true }
-# Hindsight does not start for a provider whose key is missing. So with no -Provider: anthropic
-# when its key is in this window, otherwise the Claude Code login. A named provider needs its key.
-if (-not $Provider) {
-  $keyVar = if ($ApiKeyEnv) { $ApiKeyEnv } else { "ANTHROPIC_API_KEY" }
-  if ([Environment]::GetEnvironmentVariable($keyVar)) { $Provider = "anthropic" } else { $Provider = "claude-code"; $ApiKeyEnv = "" }
-} elseif ($Provider -ne "claude-code" -and $Hindsight) {
-  $keyVar = if ($ApiKeyEnv) { $ApiKeyEnv } else { "$($Provider.ToUpper())_API_KEY" }
-  if (-not [Environment]::GetEnvironmentVariable($keyVar)) { throw "-Provider $Provider needs $keyVar set in this window: set it and run this line again, or leave -Provider out to use your Claude Code login" }
+foreach ($old in "Hindsight", "Provider", "ApiKeyEnv", "Dashboard") {
+  if ($PSBoundParameters.ContainsKey($old)) { "-$old was removed in 0.23.0 and is ignored" }
 }
 function Step($s, $color = "White") { Write-Host "`n== $s" -ForegroundColor $color }
 function Have($c) { [bool](Get-Command $c -ErrorAction SilentlyContinue) }
@@ -154,32 +145,15 @@ $Cfg = Join-Path $Dir "brain\brain.yaml"  # the brain/ folder, or the old root
 if (-not (Test-Path $Cfg)) { $Cfg = Join-Path $Dir "brain.yaml" }
 if (Test-Path $Cfg) {
   "already initialised, leaving it"
-  # an existing brain.yaml is never rewritten: the agent keeps the search it was made with, and a
-  # flag that asks for more says how to add it
-  if (Select-String -Path $Cfg -Pattern '^  hindsight:' -Quiet) { $Hindsight = $true; "this agent was made with Hindsight and keeps it" }
-  elseif ($Hindsight) { $Hindsight = $false; "this agent was made without Hindsight: brain hindsight install, then uncomment the hindsight: block in $Cfg" }
 } else {
-  $initArgs = @("init", $Agent, "--path", $Dir, "--user", $User)
-  if (-not $Hindsight) { $initArgs += "--lite" }
+  # --lite is a no-op from 0.23.0; a -Ref older than that writes a Hindsight store without it
+  $initArgs = @("init", $Agent, "--path", $Dir, "--user", $User, "--lite")
   if ($ProfileDir) { $initArgs += @("--profile", $ProfileDir) }
   & brain @initArgs
   Fail-OnError
 }
 
-$hindsightState = "not installed (opt-in: -Hindsight)"
-if ($Hindsight) {
-  Step "5/7 Hindsight (provider $Provider; the first start downloads a database and a model)"
-  if ($Provider -eq "claude-code") { "Hindsight reasons through your Claude Code login (personal use only). For an API key instead: set ANTHROPIC_API_KEY, then: brain hindsight install" }
-  $hsArgs = @("hindsight", "install", "--provider", $Provider, "--wait", "600")
-  if ($ApiKeyEnv) { $hsArgs += @("--api-key-env", $ApiKeyEnv) }
-  "installing and starting Hindsight; its first start downloads about 2 GB"
-  if (Run-Bounded (Get-Command brain).Source $hsArgs 1500) { $hindsightState = "running (provider $Provider)" } else {
-    $hindsightState = "NOT running"
-    $problems += "Hindsight did not report healthy. Check: brain hindsight status. The log is in $HOME\.config\hindsight\api.log"
-  }
-} else {
-  Step "5/7 Search by words and search keys (Hindsight is opt-in: -Hindsight)"
-}
+Step "5/7 Search by words and search keys"
 if ($Vectors) { "-Vectors: local vectors run on macOS and Linux only for now; this agent searches by words and search keys" }
 
 $desktopOk = $false
@@ -271,7 +245,6 @@ if ($problems.Count -eq 0) {
   $problems | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
 }
 "  memory folder     $Dir"
-"  Hindsight         $hindsightState"
 "  desktop app       $desktopState"
 "  scheduled tasks   $(if ($tasksOk) { 'created' } else { 'NOT created' })"
 "  Claude Code       $(if ($claudeOk) { 'installed' } else { 'NOT installed' })"
@@ -279,7 +252,7 @@ if ($problems.Count -eq 0) {
 @"
 
 Done. Still yours to do, once:
-  claude            # sign in to Claude Code$(if ($Hindsight -and $Provider -eq "claude-code") { "; Hindsight reasons through this login" })
+  claude            # sign in to Claude Code
   gh auth login     # GitHub, if the agent pushes (winget install GitHub.cli)
 
 Then, in a NEW terminal so PATH is fresh: cd "$Dir"; claude

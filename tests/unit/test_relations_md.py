@@ -60,18 +60,17 @@ def test_a_relation_is_a_vault_line_with_its_recording_time(tmp_path: Path, db: 
 def test_brain_remember_refuses_a_relation_the_line_cannot_hold(
     tmp_path: Path, db: Database
 ) -> None:
-    hindsight = MemoryStore()
-    hindsight.name = "hindsight"
+    other = MemoryStore()
     with pytest.raises(ValueError, match=r"relations\.md"):
         brain_remember(
-            [vault_on(tmp_path, db), hindsight, GraphStore(db, tmp_path / "relations.md")],
+            [vault_on(tmp_path, db), other, GraphStore(db, tmp_path / "relations.md")],
             "",
             "relation",
             subject="A]]B",
             predicate="uses",
             object="C",
         )
-    assert not hindsight.records and not rows(db)  # nothing reached any store
+    assert not other.records and not rows(db)  # nothing reached any store
 
 
 def test_a_failed_vault_line_leaves_no_mirror_row(db: Database) -> None:
@@ -265,14 +264,13 @@ def test_an_upgraded_agent_recalls_its_table_until_relations_md_exists(
 def test_a_relation_write_waits_for_the_migration(tmp_path: Path, db: Database) -> None:
     legacy(db, "ATLAS", "uses", "Hindsight", "2026-04-10")
     v, g = vault_on(tmp_path, db), GraphStore(db, tmp_path / "relations.md")
-    hindsight = MemoryStore()
-    hindsight.name = "hindsight"
+    other = MemoryStore()
     with pytest.raises(ValueError, match="brain graph migrate"):
-        brain_remember([v, hindsight, g], "", "relation", subject="A", predicate="b", object="C")
-    assert not (tmp_path / "relations.md").exists() and not hindsight.records
+        brain_remember([v, other, g], "", "relation", subject="A", predicate="b", object="C")
+    assert not (tmp_path / "relations.md").exists() and not other.records
     assert v.write("relation", "A —[b]→ C").status == "refused"  # the store itself refuses too
     migrate_relations(db, v, tmp_path / "backups")
-    out = brain_remember([v, hindsight, g], "", "relation", subject="A", predicate="b", object="C")
+    out = brain_remember([v, other, g], "", "relation", subject="A", predicate="b", object="C")
     assert out["status"] == "written" and g.mirror and v.relations_drift() == (0, 0, 0)
 
 
@@ -295,3 +293,19 @@ def test_a_row_the_line_cannot_hold_stays_recallable_from_the_table(
     brain_remember([v, g], "", "relation", subject="D", predicate="owns", object="E", when=DAY)
     assert g.mirror and [r.text for r in g.read("relation", "uses")] == ["A]]B —[uses]→ C"]
     assert v.relations_drift() == (0, 0, 1)  # not "removed by hand": it never could be a line
+
+
+def test_graph_write_read_import_in_sqlite(db: Database) -> None:
+    g = GraphStore(db)
+    assert g.write("relation", "", subject="A", predicate="b", object="C").status == "written"
+    assert g.write("relation", "A —[b]→ C").status == "exists"
+    assert g.write("fact", "nope").status == "refused"
+    assert g.write("relation", "no arrow here").status == "refused"
+    rs = g.read("relation", "C")
+    assert [r.text for r in rs] == ["A —[b]→ C"] and rs[0].extra["object"] == "C"
+    assert g.read("fact") == [] and g.health() == (True, "graph relations=1")
+    counts = g.import_dump(
+        "  ATLAS —[uses]→ Hindsight  (2026-04-11)\n  A —[b]→ C  (2026-01-01)\n82 relationships\n"
+    )
+    assert counts == {"written": 1, "exists": 1, "skipped": 1}
+    assert g.read("relation", "hindsight")[0].date == date(2026, 4, 11)

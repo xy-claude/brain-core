@@ -24,7 +24,7 @@ from brain_core.stores.base import Record, full_text, record_id
 Raw = tuple[str, str, str, int]  # (kind, row_key, row_json, line): line is never versioned
 RELATIONS, DECISIONS = "vault:relations.md", "vault:decisions_log.md"
 META, REVIEWS = "vault:record_meta.md", "vault:claim_reviews.md"
-REFLECTIONS = "vault:knowledge/_reflections.md"  # `brain weekly`'s, never in the index
+REFLECTIONS = "vault:knowledge/_reflections.md"  # `brain weekly`'s until 0.23.0, never indexed
 # a relation written inside a note: [[S]] —[P]→ [[O]], with an optional stated date
 _IN_TEXT = re.compile(
     r"\[\[([^\]|#]+)\]\] —\[([^\]]+)\]→ \[\[([^\]|#]+)\]\](?: \((\d{4}-\d{2}-\d{2})\))?"

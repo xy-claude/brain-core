@@ -1,7 +1,7 @@
 """Entity graph in SQLite (M17): relationships only, no vector search.
 
 Replaces the Kuzu CLI adapter. A relation is ``subject —[predicate]→ object``; its id is the
-sha256 of that text, so vault, Hindsight and graph agree on what "the same relation" is.
+sha256 of that text, so vault and graph agree on what "the same relation" is.
 ``import_dump`` loads the ``entity_graph.py all`` format from the old Kuzu store once.
 
 M1a: beside a vault, once ``vault/relations.md`` exists it is the truth. The ``relations``

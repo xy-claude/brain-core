@@ -2,14 +2,13 @@
 
 The pack lives in ``brain_core/templates/agent/``: brain.yaml, CLAUDE.md, five generic rule
 files, three skills, the bash guard hook, ``.mcp.json`` pointing at ``brain serve``, and a vault
-skeleton. ``$name``, ``$bank``, ``$owner``, ``$user`` and ``$today`` are substituted in text
+skeleton. ``$name``, ``$owner``, ``$user`` and ``$today`` are substituted in text
 files. An optional ``--profile DIR`` is copied over the result last, so a user's own doctrine
 (their rules, skills, user profile) overrides the generic default without living in this repo.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
 from datetime import date
@@ -62,12 +61,11 @@ def init_agent(
     *,
     user: str = "the user",
     profile: Path | None = None,
-    lite: bool = False,
 ) -> list[Path]:
     """Write the pack into ``path``; return the files written. ``typer.Exit(1)`` on error."""
     name = name.strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
-        # it becomes a folder, a launchd label, a crontab tag and a Hindsight bank id
+        # it becomes a folder, a launchd label and a crontab tag
         typer.echo("Error: name must be letters, digits, '-' or '_' only.", err=True)
         raise typer.Exit(code=1)
     target = path.resolve()
@@ -86,7 +84,6 @@ def init_agent(
 
     subs = {
         "name": name,
-        "bank": f"{name.lower()}-brain",
         "owner": name.lower(),
         "user": user,
         "today": date.today().isoformat(),
@@ -117,39 +114,6 @@ def init_agent(
     if kept:
         typer.echo(f"Kept {len(kept)} existing file(s), not replaced: {', '.join(kept)}")
         typer.echo("Merge brain-core's version by hand, or run again with --force.")
-    if (
-        lite
-    ):  # vault + SQLite only; the Hindsight block stays in the file, commented, for the upgrade
-        y = target / "brain" / "brain.yaml"
-        text = y.read_text(encoding="utf-8")
-        text = re.sub(
-            r"^(  hindsight:.*\n(?:    .*\n)+)",
-            lambda m: "".join("  # " + ln[2:] + "\n" for ln in m.group(1).splitlines()),
-            text,
-            count=1,
-            flags=re.M,
-        )
-        text = re.sub(
-            r"^  # hindsight:.*$",
-            "  # hindsight:  # lite: `brain hindsight install`, then uncomment these lines",
-            text,
-            count=1,
-            flags=re.M,
-        )
-        text = re.sub(
-            r"^  mental_models: \[.*$",
-            "  mental_models: []  # Hindsight only; set [active-priorities] after upgrading",
-            text,
-            count=1,
-            flags=re.M,
-        )
-        y.write_text(text, encoding="utf-8")
-        # nor its MCP server: whatever listens on that port would be offered to the agent as
-        # tools, by an install that said it has no Hindsight (0.18.3)
-        mcp = target / ".mcp.json"
-        servers = json.loads(mcp.read_text(encoding="utf-8"))
-        servers.get("mcpServers", {}).pop("hindsight", None)
-        mcp.write_text(json.dumps(servers, indent=2) + "\n", encoding="utf-8")
     if profile is not None:
         for src in sorted(p for p in profile.rglob("*") if p.is_file()):
             dest = target / _place(src.relative_to(profile))
@@ -158,11 +122,6 @@ def init_agent(
             written.append(dest)
 
     typer.echo(f"Agent '{name}' written to {target}: {len(written)} files")
-    typer.echo(
-        "  memory: brain/vault/ · brain/data/brain.db (lite, no Hindsight; "
-        "`brain hindsight install` later)"
-        if lite
-        else f"  memory: brain/vault/ · brain/data/brain.db · Hindsight bank {subs['bank']}"
-    )
+    typer.echo("  memory: brain/vault/ · brain/data/brain.db")
     typer.echo("  next: `brain doctor` here, then open Claude Code in this folder")
     return written

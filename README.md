@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.s
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xy-claude/brain-core/main/install.ps1))) -Agent Atlas -User Alex -Desktop
 ```
 
-`Atlas` is your agent's name, `Alex` is yours. The line sets up everything: the `brain` command, the agent's folder, the daily and weekly jobs, Claude Code if it is missing, and the connection to the Claude desktop app. No API key is needed, and it takes about a minute. The agent searches by words and by the search keys saved with each memory. For search by meaning add `--vectors` (a local model, macOS and Linux), or `--hindsight` (`-Hindsight` on Windows) for Hindsight, a self-hosted memory service of about 2 GB.
+`Atlas` is your agent's name, `Alex` is yours. The line sets up everything: the `brain` command, the agent's folder, the daily and weekly jobs, Claude Code if it is missing, and the connection to the Claude desktop app. No API key is needed, and it takes about a minute. The agent searches by words and by the search keys saved with each memory. For search by meaning add `--vectors` (a local model, macOS and Linux).
 
 Then start Claude Code in the agent's folder:
 
@@ -83,7 +83,7 @@ Hooks and scheduled jobs carry memory from one session to the next.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/session-dark.svg">
-  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/session-light.svg" alt="At session start a hook gives the brief, then brain_session start. During work the agent recalls and remembers, and a failed command brings back past fixes. Stop and PreCompact hooks capture what the user said. Session end writes the executive state and a critique. brain daily runs the journal backup, the health check, the brief, the mental models and repair proposals; brain weekly archives old sessions and drafts rules, a reflection and models. When turned on, brain daily runs brain derive and brain weekly runs brain dream, and both leave proposals in the inbox. The daily brief starts the next session." width="100%">
+  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/session-light.svg" alt="At session start a hook gives the brief, then brain_session start. During work the agent recalls and remembers, and a failed command brings back past fixes. Stop and PreCompact hooks capture what the user said. Session end writes the executive state and a critique. brain daily runs the journal backup, the health check, the brief, the mental models and repair proposals; brain weekly archives old sessions and drafts rules and models. When turned on, brain daily runs brain derive and brain weekly runs brain dream, and both leave proposals in the inbox. The daily brief starts the next session." width="100%">
 </picture>
 
 ### Claims, evidence and time

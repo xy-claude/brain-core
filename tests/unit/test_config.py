@@ -32,7 +32,7 @@ def test_full_yaml_round_trip(tmp_path: Path) -> None:
         workspace:
           data_dir: ./custom-data
         session:
-          mental_models: [active-priorities, user-style]
+          brief: today.md
         cron:
           daily: "05:00"
         """,
@@ -40,8 +40,40 @@ def test_full_yaml_round_trip(tmp_path: Path) -> None:
     cfg = BrainConfig.from_yaml(path)
     assert cfg.name == "journal-bot"
     assert cfg.workspace.data_dir == Path("./custom-data")
-    assert cfg.session.mental_models == ["active-priorities", "user-style"]
+    assert cfg.session.brief == "today.md"
     assert cfg.cron.daily == "05:00"
+
+
+def test_keys_removed_with_hindsight_still_load_and_are_named(tmp_path: Path) -> None:
+    old = """
+        name: old-bot
+        stores:
+          vault: ./vault
+          hindsight:
+            url: http://127.0.0.1:8888
+            bank: old-bot-brain
+            recall: false
+        session:
+          mental_models: [active-priorities]
+          queue: ./data/hindsight_queue.jsonl
+        cron:
+          backup: {enabled: true, dir: ~/Backups/hindsight, keep: 7, database_url: pg0://hindsight}
+        """
+    cfg = BrainConfig.from_yaml(write_yaml(tmp_path, old))
+    assert cfg._removed == [
+        "stores.hindsight",
+        "session.queue",
+        "session.mental_models",
+        "cron.backup.enabled",
+        "cron.backup.dir",
+        "cron.backup.database_url",
+    ]
+    assert cfg.cron.backup.keep == 7 and cfg.stores.vault == Path("vault")
+    assert BrainConfig.from_yaml(write_yaml(tmp_path, "name: new-bot\n"))._removed == []
+    # only those keys: an unknown one beside them still fails, at the top or inside a section
+    for bad in (old + "garbage: stuff\n", old.replace("keep: 7", "keep: 7, folder: x")):
+        with pytest.raises(ValidationError):
+            BrainConfig.from_yaml(write_yaml(tmp_path, bad))
 
 
 def test_missing_name_fails(tmp_path: Path) -> None:

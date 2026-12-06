@@ -1,4 +1,4 @@
-# Architecture (0.22.3)
+# Architecture (0.23.0)
 
 How brain-core is built today: three tiers per agent, the sync that keeps them in step, and the write and recall paths. The design reasoning is in `KNOWLEDGE_ARCHITECTURE_AUDIT.md`. What shipped when, and how it was measured, is in `KNOWLEDGE_PROGRAM_STATUS.md`. M5 (model extraction) and M6 (a Neo4j bench) were left out by the owner's decision; nothing here depends on them.
 
@@ -31,7 +31,6 @@ flowchart LR
     d4["events · metrics (not derived)"]
   end
   worker["embed worker<br/>Qwen3-Embedding-0.6B, one per machine"]
-  hindsight["Hindsight (optional)"]
   agent --> tools
   hooks --> tools
   tools --> canon
@@ -39,7 +38,6 @@ flowchart LR
   canon -- "then brain.db" --> derived
   journal -. "recording times" .-> derived
   derived --> worker
-  tools -. "optional" .-> hindsight
 ```
 
 - `brain derive` (opt-in with a `derive:` block; `brain daily` runs it): a small model reads the speech of past sessions from a cursor per transcript and stages quoted proposals under `## Derived proposals` in the inbox. It writes only the inbox and its own events; a proposal becomes memory when `brain_remember` confirms it.
@@ -66,7 +64,7 @@ sequenceDiagram
     R->>B: recompute claims, read conflicts that hold
     R-->>A: contradiction: the other claim, until: or ack: to settle it
   end
-  R-->>A: status per layer (vault, sqlite, graph, Hindsight)
+  R-->>A: status per layer (vault, sqlite, graph)
 ```
 
 A relation stated in `relations.md` becomes an accepted claim. One found in a notes folder, or drawn by a reflection, stays a candidate until the relation is stated in `relations.md`.

@@ -1,6 +1,6 @@
 # brain-core as a stdio MCP server, for registries that start the server and introspect it.
-# A real install uses install.sh (Hindsight runs as a host service); this image has no
-# Hindsight, so the agent runs on the vault, SQLite and the relations table only.
+# A real install uses install.sh; this image runs the agent on the vault, SQLite and the
+# relations table only.
 #
 #   docker build -t brain-core .
 #   docker run -i --rm brain-core            # speaks MCP on stdin/stdout

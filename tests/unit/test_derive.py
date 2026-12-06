@@ -527,7 +527,7 @@ def make(
     transcripts: bool = True,
     derive: bool = True,
 ) -> Agent:
-    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
     cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
     data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
     if transcripts:

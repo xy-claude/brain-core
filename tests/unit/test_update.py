@@ -20,7 +20,7 @@ NEWER = "99.0.0"
 
 
 def agent_at(tmp_path: Path) -> Agent:
-    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
     return Agent.from_config(tmp_path / "atlas" / "brain" / "brain.yaml")
 
 
@@ -40,7 +40,6 @@ def test_notice_only_for_a_newer_version(tmp_path: Path) -> None:
 def test_daily_asks_once_and_the_brief_status_and_doctor_say_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cron, "_admin", lambda: None)
     asked: list[float] = []
 
     def pypi(timeout: float = 5.0) -> str:
@@ -64,7 +63,6 @@ def test_daily_asks_once_and_the_brief_status_and_doctor_say_it(
 def test_no_notice_when_current_offline_or_switched_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cron, "_admin", lambda: None)
     with agent_at(tmp_path) as agent:
         monkeypatch.setattr(update, "latest", lambda timeout=5.0: __version__)
         out = cron.daily(agent, TODAY)

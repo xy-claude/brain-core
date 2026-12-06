@@ -9,7 +9,6 @@ import pytest
 from brain_core.remember import brain_remember
 from brain_core.stores import MemoryStore
 from brain_core.stores.base import Kind, Record, WriteResult
-from brain_core.stores.hindsight import HindsightStore
 
 TODAY = date(2026, 11, 2)
 
@@ -30,32 +29,21 @@ class GraphOnly(MemoryStore):
 
 
 def test_writes_in_order_with_per_layer_status() -> None:
-    stores = [named("hindsight"), named("sqlite"), named("vault")]
+    stores = [named("other"), named("sqlite"), named("vault")]
     out = brain_remember(stores, "Hindsight runs on port 8888", "fact", domain="system", when=TODAY)
     assert out["status"] == "written"
-    assert list(out["layers"]) == ["vault", "sqlite", "hindsight"]
+    assert list(out["layers"]) == ["vault", "sqlite", "other"]
     assert all(v["status"] == "written" for v in out["layers"].values())
     again = brain_remember(stores, "Hindsight runs on port 8888", "fact", when=TODAY)
     assert again["status"] == "duplicate" and again["duplicate_of"]["text"].endswith("8888")
 
 
 def test_dead_layer_is_reported_not_swallowed() -> None:
-    down = named("hindsight", healthy=False)
+    down = named("other", healthy=False)
     out = brain_remember([named("vault"), down], "Ada prefers short commits", "pattern", when=TODAY)
     assert out["status"] == "partial"
-    assert out["layers"]["hindsight"] == {"status": "failed", "detail": "store down"}
+    assert out["layers"]["other"] == {"status": "failed", "detail": "store down"}
     assert out["layers"]["vault"]["status"] == "written"
-
-
-def test_real_hindsight_unreachable_is_failed_with_detail() -> None:
-    h = HindsightStore("http://127.0.0.1:1", "b", timeout=1)
-    out = brain_remember([named("vault"), h], "x marks the spot", "fact", when=TODAY)
-    assert out["layers"]["hindsight"]["status"] == "failed"
-    assert (
-        "Connection" in out["layers"]["hindsight"]["detail"]
-        or "refused" in out["layers"]["hindsight"]["detail"]
-        or "timed out" in out["layers"]["hindsight"]["detail"]  # Windows: closed port times out
-    )
 
 
 def test_changed_value_gets_banner_and_keeps_old() -> None:

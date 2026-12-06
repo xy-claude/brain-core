@@ -14,7 +14,7 @@ TODAY = date(2026, 11, 12)
 
 
 def make(tmp_path: Path, extra: str = "") -> Agent:
-    init_agent("Atlas", tmp_path / "atlas", False, user="Ada", lite=True)
+    init_agent("Atlas", tmp_path / "atlas", False, user="Ada")
     cfg = tmp_path / "atlas" / "brain" / "brain.yaml"
     cfg.write_text(
         cfg.read_text()
@@ -171,7 +171,7 @@ def test_brain_models_exits_non_zero_when_a_model_was_rejected(
 
 
 def test_models_are_off_without_the_block_and_the_question_change_is_seen(tmp_path: Path) -> None:
-    init_agent("Bare", tmp_path / "bare", False, user="Ada", lite=True)
+    init_agent("Bare", tmp_path / "bare", False, user="Ada")
     with Agent.from_config(tmp_path / "bare" / "brain" / "brain.yaml") as bare:
         assert bare.config.models is None and "models" not in bare.brain_status()
         assert models.refresh(bare) == {"note": "no `models:` in brain.yaml, or no vault"}

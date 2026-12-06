@@ -1,11 +1,11 @@
 """``brain_session``: the START block and the END writes in one call each.
 
 START reads what cron and the last session left behind (daily brief, executive state, mental
-models, inbox) and recalls the active missions. END drains the Hindsight queue, finalises the
-HSAM day file, replaces executive state and critique with the agent's text (the file it
-replaces is kept as ``.prev.md``; one that is not passed stays as it is), writes the
-cross-agent sync (the agent's text, or a stub built from this session's ``brain_remember``
-events), and writes the clean-close marker.
+models, inbox) and recalls the active missions. END finalises the HSAM day file, replaces
+executive state and critique with the agent's text (the file it replaces is kept as
+``.prev.md``; one that is not passed stays as it is), writes the cross-agent sync (the agent's
+text, or a stub built from this session's ``brain_remember`` events), and writes the
+clean-close marker.
 """
 
 from __future__ import annotations
@@ -23,8 +23,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from brain_core import graph_view, recall, update
-from brain_core.stores.hindsight import HindsightStore, document_id
-from brain_core.stores.vault import _SECRET, VaultStore, _Lock, read_safe, redact, refuses_write
+from brain_core.stores.vault import VaultStore, read_safe, redact, refuses_write
 from brain_core.stores.vault import read_text as _read
 
 if TYPE_CHECKING:
@@ -91,7 +90,7 @@ def session_start(agent: Agent, session_id: str | None = None) -> dict[str, Any]
         1 for ln in inbox.splitlines() if ln.startswith(("- ", "### ")) and "**Empty**" not in ln
     )
     out["peers"] = _peers(vault, cfg)
-    out["mental_models"] = _mental_models(agent, cfg.mental_models)
+    out["mental_models"] = _mental_models(agent)
     missions = _mission_lines(exec_text)
     # the plain search: a mission line is not a question, so no judge, no vectors, no miss log
     out["missions"] = {
@@ -120,7 +119,6 @@ def session_end(
         for e in agent.recent_events(session_id=sid, event_type="brain_remember", limit=500)
     ]
     out: dict[str, Any] = {"session_id": sid, "writes": len(writes)}
-    out["queue_drained"] = _drain_queue(agent, cfg.queue)
     if vault is not None:
         kinds = ", ".join(f"{k}×{n}" for k, n in sorted(_count(writes).items())) or "none"
         out["traits_moved"] = _traits_moved(agent, sid)
@@ -237,10 +235,6 @@ def _vault(agent: Agent) -> VaultStore | None:
     return next((s for s in agent.stores if isinstance(s, VaultStore)), None)
 
 
-def _hindsight(agent: Agent) -> HindsightStore | None:
-    return next((s for s in agent.stores if isinstance(s, HindsightStore)), None)
-
-
 def _closing(agent: Agent, sid: str, explicit: bool) -> str:
     """The id the close marker must hold. A server that restarted mid-session carries an
     automatic id that ``brain_session('start')`` never saw; the session being closed is then the
@@ -347,25 +341,12 @@ def _peers(vault: VaultStore, cfg: SessionConfig) -> str:
     return "\n\n".join(out)
 
 
-def _mental_models(agent: Agent, ids: list[str]) -> dict[str, str]:
-    if agent.config.models is not None:  # brain-core's own, read from vault/models/
-        from brain_core import models
+def _mental_models(agent: Agent) -> dict[str, str]:
+    if agent.config.models is None:  # no `models:` block: none are written
+        return {}
+    from brain_core import models  # read from vault/models/
 
-        return models.load(agent)
-    h = _hindsight(agent)
-    if h is None:
-        return {"note": "hindsight not configured"}
-    out: dict[str, str] = {}
-    for mid in ids:
-        try:
-            r = h.call("get_mental_model", mental_model_id=mid)
-            body = (
-                r.get("content") or r.get("summary") or r.get("text") if isinstance(r, dict) else r
-            )
-            out[mid] = str(body or r)[:1500]
-        except Exception as e:
-            out[mid] = f"error: {type(e).__name__}: {str(e)[:120]}"
-    return out
+    return models.load(agent)
 
 
 def _cap(out: dict[str, Any], max_tokens: int) -> None:
@@ -379,54 +360,6 @@ def _cap(out: dict[str, Any], max_tokens: int) -> None:
                 f"omitted to stay under {max_tokens} tokens; read the file or call brain_recall"
             )
     out["note"] = "start block capped; sections replaced with pointers"
-
-
-def _drain_queue(agent: Agent, queue: str | None) -> int:
-    if not queue:
-        return 0
-    path = agent.resolve(queue)
-    if not path.exists():
-        return 0
-    with _Lock(path.with_name(f".{path.name}.lock")):
-        return _drain_locked(agent, path)
-
-
-def _drain_locked(agent: Agent, path: Path) -> int:
-    h = _hindsight(agent)
-    mine: list[str] = []
-    others: list[str] = []
-    drained = 0
-    for ln in path.read_text(encoding="utf-8").splitlines():
-        if not ln.strip():
-            continue
-        try:
-            e = json.loads(ln)
-        except ValueError:
-            others.append(ln)
-            continue
-        (mine if str(e.get("agent", "")).lower() == agent.name.lower() else others).append(ln)
-    for ln in mine:
-        e = json.loads(ln)
-        if _SECRET.search(str(e.get("content", ""))):
-            continue  # a queued secret is dropped, never retained or kept on disk
-        if h is None:
-            others.append(ln)  # keep it; nothing to drain into
-            continue
-        try:
-            h.call(
-                "retain",
-                content=e["content"],
-                context=e.get("context", "hsam-conversation"),
-                tags=e.get("tags", []),
-                document_id=e.get("document_id", document_id(e["content"])),
-            )
-            drained += 1
-        except Exception:
-            others.append(ln)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text("\n".join(others) + ("\n" if others else ""), encoding="utf-8")
-    os.replace(tmp, path)  # a crash mid-write must not truncate the queue
-    return drained
 
 
 def _put(

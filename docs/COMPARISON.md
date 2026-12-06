@@ -14,10 +14,10 @@ Honest table, as of 12 November 2026 (brain-core 0.5.1), from each project's own
 | Session start/end | one tool call each, cron-written daily brief | automatic context injection | none | none |
 | Source capture (URLs, PDFs, repos) | `brain_distill` into an immutable `raw/` folder | no | no | no |
 | Scaffolds the agent (rules, skills, hooks) | `brain init`, 32 files | no (plugin only) | no | no |
-| Vector search | optional: Hindsight (self-hosted, MIT); can be kept for writes and left out of recall | Chroma | Qdrant | none |
+| Vector search | optional: local vectors (`--vectors`, Qwen3-Embedding-0.6B), a second search beside the keywords | Chroma | Qdrant | none |
 | Works for agents other than Claude Code | yes, Python library + MCP | Claude Code plugin | any MCP client | Claude Code |
 | Published eval | a regression set in CI, and 143 questions on a real vault, labelled by a model, with the misses reported (README) | no | no | no |
-| First install | one line; about a minute with `--lite`, about 2 GB more with Hindsight | `/plugin install` inside Claude Code | `make up` with Docker | none |
+| First install | one line; about a minute, more with `--vectors` (torch and a 1.3 GB model) | `/plugin install` inside Claude Code | `make up` with Docker | none |
 | License | MIT | MIT | Apache-2.0 | n/a |
 
 Where the others win: claude-mem needs nothing from the agent, it captures by hook, and it has a web viewer and more than a hundred thousand stars of road-testing; brain-core is new and little used. Neither brain-core nor the others has a score on a public memory benchmark run by a neutral party. OpenMemory shares one memory across every MCP client on the machine. CLAUDE.md costs nothing.

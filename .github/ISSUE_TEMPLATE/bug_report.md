@@ -21,4 +21,4 @@ Paste the output of both, and the tool reply if an MCP call was involved (`layer
 
 - macOS version / Linux distro:
 - Claude Code version (`claude --version`):
-- Hindsight: `brain hindsight status`
+- brain-core version (`brain version`):

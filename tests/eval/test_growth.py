@@ -73,7 +73,6 @@ def test_gold_eval_result_feeds_the_memory_traits(tmp_path: Path) -> None:
 def test_thirty_days_of_sessions_grow_the_brain(tmp_path: Path) -> None:
     init_agent("Day1", tmp_path / "day1", False, user="Ada")
     with Agent.from_config(tmp_path / "day1" / "brain" / "brain.yaml") as fresh:
-        fresh.stores[:] = [s for s in fresh.stores if s.name != "hindsight"]
         day1 = traits.compute(fresh, fresh.brain_status(), TODAY)
     cfg, _ = fixture_agent(tmp_path / "day30")
     with Agent.from_config(cfg) as grown:

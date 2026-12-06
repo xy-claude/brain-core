@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
 
 class WorkspaceConfig(BaseModel):
@@ -21,15 +21,6 @@ class WorkspaceConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     data_dir: Path = Path("./data")
-
-
-class HindsightConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    url: str = "http://127.0.0.1:8888"
-    bank: str
-    # false: still written to, and read by scope='hindsight', but not asked on every recall
-    recall: bool = True
 
 
 class GraphConfig(BaseModel):
@@ -68,7 +59,6 @@ class StoresConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     vault: Path | None = None
-    hindsight: HindsightConfig | None = None
     transcripts: Path | None = None  # Claude Code projects root, e.g. ~/.claude/projects
     # the folder Claude Code runs in, or a list of them (a workspace root and the repos inside
     # it, or an old folder the agent moved from); default: brain.yaml's
@@ -116,8 +106,6 @@ class SessionConfig(BaseModel):
     critique: str = "session_critique.md"
     sync: str = "last_standalone_session.md"
     peers: list[str] = Field(default_factory=list)  # globs of other agents' sync files
-    mental_models: list[str] = Field(default_factory=lambda: ["active-priorities"])
-    queue: str | None = None  # Hindsight amnesia queue (jsonl), drained at end
     marker: str | None = None  # clean-close marker; default data_dir/last_close.txt
     graph_view: bool = True  # write memory-graph.html (graph_view.page_path) at end
 
@@ -216,16 +204,13 @@ class StatusConfig(BaseModel):
 class BackupConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool = True
-    dir: str = "~/Backups/hindsight"
     keep: int = 14
-    database_url: str = "pg0://hindsight"
     # data/journal.db's daily copy (M1c): <journal_dir>/<agent>/journal-YYYY-MM-DD.db, `keep` kept
     journal_dir: str = "~/Backups/brain-core"
 
 
 class CronConfig(BaseModel):
-    """``brain daily`` / ``brain weekly`` schedule (launchd) and the Hindsight backup."""
+    """``brain daily`` / ``brain weekly`` schedule (launchd) and the journal backup."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -234,7 +219,7 @@ class CronConfig(BaseModel):
     backup: BackupConfig = Field(default_factory=BackupConfig)
     update_check: bool = True  # brain daily asks PyPI once whether a newer brain-core exists
     # false: another tool writes session.brief (a script of the owner's); brain daily leaves the
-    # file alone and still writes the health line, the backups and the transcript index
+    # file alone and still writes the health line, the backup and the transcript index
     brief: bool = True
 
 
@@ -248,6 +233,17 @@ class CaptureConfig(BaseModel):
 
     allow: list[str] = Field(default_factory=lambda: ["~/Downloads", "~/Documents", "~/Desktop"])
     private_urls: bool = False
+
+
+# keys of Hindsight support, removed in 0.23.0: an older brain.yaml that has them still loads
+REMOVED = (
+    ("stores", "hindsight"),
+    ("session", "queue"),
+    ("session", "mental_models"),
+    ("cron", "backup", "enabled"),
+    ("cron", "backup", "dir"),
+    ("cron", "backup", "database_url"),
+)
 
 
 class BrainConfig(BaseModel):
@@ -270,6 +266,7 @@ class BrainConfig(BaseModel):
     models: ModelsConfig | None = None  # absent: no mental models are written
     derive: DeriveConfig | None = None  # absent: nothing is derived
     dream: DreamConfig | None = None  # absent: no dream
+    _removed: list[str] = PrivateAttr(default_factory=list)  # REMOVED keys the file still has
 
     @field_validator("name")
     @classmethod
@@ -295,7 +292,17 @@ class BrainConfig(BaseModel):
                 f"{file_path}: brain.yaml must be a YAML mapping at top level, "
                 f"got {type(data).__name__}"
             )
-        return cls.model_validate(data)
+        removed = []
+        for *parents, key in REMOVED:
+            node: object = data
+            for k in parents:
+                node = node.get(k) if isinstance(node, dict) else None
+            if isinstance(node, dict) and key in node:
+                del node[key]
+                removed.append(".".join((*parents, key)))
+        cfg = cls.model_validate(data)
+        cfg._removed = removed
+        return cfg
 
 
 def project_of(config_path: Path) -> Path:

@@ -456,13 +456,13 @@ def test_a_label_line_alone_is_not_a_record(tmp_path: Path) -> None:
     ]
 
 
-def test_hindsights_own_labels_are_not_a_decisions_text() -> None:
+def test_a_context_field_is_not_a_decisions_text() -> None:
     r = Record(
         "h1",
         "decision",
         "Use Postgres for the ledger",
         DAY,
-        extra={"context": "session-decision", "fact_type": "world", "reason": "the team knows it"},
+        extra={"context": "session-decision", "reason": "the team knows it"},
     )
     assert full_text(r) == "Use Postgres for the ledger — the team knows it"
 

@@ -1,6 +1,5 @@
 {
   "mcpServers": {
-    "brain": {"command": "brain", "args": ["serve", "."]},
-    "hindsight": {"type": "http", "url": "http://127.0.0.1:8888/mcp/$bank/"}
+    "brain": {"command": "brain", "args": ["serve", "."]}
   }
 }
