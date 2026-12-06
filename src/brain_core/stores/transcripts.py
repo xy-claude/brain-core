@@ -93,14 +93,14 @@ def _rows(
 ) -> list[tuple[str, str, str, str, str]]:
     try:
         obj = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):  # not JSON, or nested deeper than the parser goes
         return []
     if not isinstance(obj, dict):
         return []
     role = obj.get("type")
-    if role not in ("user", "assistant") or obj.get("isMeta"):
+    message = obj.get("message")
+    if role not in ("user", "assistant") or obj.get("isMeta") or not isinstance(message, dict):
         return []
-    message = obj.get("message") or {}
     uuid = str(obj.get("uuid") or "")
     session = str(obj.get("sessionId") or stem)
     ts = str(obj.get("timestamp") or "")
@@ -182,7 +182,7 @@ def _brain_reply(body: str) -> bool:
         return False
     try:
         obj = json.loads(head)
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
     return isinstance(obj, dict) and any(keys <= obj.keys() for keys in _REPLY_KEYS)
 

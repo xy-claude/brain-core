@@ -166,3 +166,22 @@ def test_a_line_that_is_not_an_object_is_skipped(db: Database, tmp_path: Path) -
     assert index(db, tmp_path / "projects", agent_root) == {"files": 1, "added": 1}
     texts = [r["text"] for r in db.fetchall("SELECT text FROM transcripts")]
     assert texts == ["Where do the release notes go?"]
+
+
+def test_a_line_of_another_shape_is_skipped(db: Database, tmp_path: Path) -> None:
+    agent_root = tmp_path / "agent"
+    agent_root.mkdir()
+    folder = project_dir(tmp_path / "projects", agent_root)
+    folder.mkdir(parents=True)
+    deep = '{"a": ' * 100_000 + "1" + "}" * 100_000  # deeper than the JSON parser recurses
+    lines = [
+        json.dumps({"type": "user", "message": "a message that is not an object"}),
+        json.dumps({"type": "assistant", "message": [1, 2]}),
+        "[" * 100_000 + "]" * 100_000,
+        _line("user", [{"type": "tool_result", "content": deep}], "u1"),
+        _line("user", "Where do the release notes go?", "u2"),
+    ]
+    (folder / "abcd1234-5678.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert index(db, tmp_path / "projects", agent_root) == {"files": 1, "added": 2}
+    texts = [r["text"] for r in db.fetchall("SELECT text FROM transcripts ORDER BY rowid")]
+    assert texts[0].startswith('→ {"a": ') and texts[1] == "Where do the release notes go?"

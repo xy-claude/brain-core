@@ -97,7 +97,7 @@ def _stretch(lines: list[str], stem: str) -> tuple[list[str], list[str], str]:
 def _meta(raw: str) -> dict[str, Any]:
     try:
         obj = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return obj if isinstance(obj, dict) else {}
 

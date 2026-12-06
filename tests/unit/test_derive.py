@@ -138,6 +138,21 @@ def test_derive_reads_past_a_line_that_is_not_an_object(tmp_path: Path) -> None:
     assert [(r.role, r.text) for r in chunk.rows] == [("user", "Where do the release notes go?")]
 
 
+def test_derive_reads_past_a_marked_line_of_another_shape(tmp_path: Path) -> None:
+    # lines that name brain_remember or isCompactSummary are parsed a second time by derive
+    path = tmp_path / "c1a27877-0000.jsonl"
+    odd = [
+        json.dumps({"type": "assistant", "message": "it called brain_remember"}),
+        json.dumps({"type": "user", "isCompactSummary": False, "message": [1, 2]}),
+        "[" * 100_000 + '"brain_remember"' + "]" * 100_000,
+    ]
+    valid = _jsonl([("user", "Where do the release notes go?")])
+    path.write_text("\n".join(odd) + "\n" + valid, encoding="utf-8")
+    (chunk,) = chunks(path, 0, EPOCH)
+    assert [(r.role, r.text) for r in chunk.rows] == [("user", "Where do the release notes go?")]
+    assert chunk.saved == []
+
+
 def test_rows_before_the_epoch_are_not_read(tmp_path: Path) -> None:
     path = _file(tmp_path, [("user", "An old request from January.", "2026-01-01T10:00:00Z")])
     assert [c.rows for c in chunks(path, 0, datetime(2026, 6, 1, tzinfo=UTC))] == [[]]
@@ -257,6 +272,21 @@ def test_a_number_or_a_windows_path_the_quote_lacks_drops_the_item(tmp_path: Pat
     assert kept == [] and why["wider"] == 3
 
 
+def test_a_dotfile_a_variable_or_a_longer_name_the_quote_lacks_drops_the_item(
+    tmp_path: Path,
+) -> None:
+    pairs = [
+        ("The key lives in .env", "the key lives in the environment file"),
+        ("The editor is set by $EDITOR", "I set my editor in the shell"),
+        ("Logs go to /var/log/app", "logs go to /var/log/application"),
+        ("The entry point is app.py", "the entry point is webapp.py"),
+    ]
+    items = [_item(kind="fact", text=t, quote=q) for t, q in pairs]
+    chunk = _chunk(*(("user", q) for _t, q in pairs))
+    kept, why = check(items, chunk, "abc", VaultStore(tmp_path))
+    assert kept == [] and why["wider"] == 4
+
+
 def test_details_held_by_the_quote_are_kept(tmp_path: Path) -> None:
     chunk = _chunk(("user", "Well, it is 3.6 GB for the app, too big."))
     quote = "it is 3.6 GB for the app"
@@ -266,6 +296,15 @@ def test_details_held_by_the_quote_are_kept(tmp_path: Path) -> None:
     ]
     kept, why = check(items, chunk, "abc", VaultStore(tmp_path))
     assert [p.text for p in kept] == [i["text"] for i in items] and why["wider"] == 0
+    pairs = [
+        ("Settings go in brain.yaml.", "put them in `brain.yaml`"),
+        ("The app lives in ~/work/app.", "it reads ~/work/app/config.yaml"),
+        ("The key lives in .env.", "the key is in .env, not git"),
+        ("The release is 3.6.", "we cut v3.6 today"),
+    ]
+    items = [_item(kind="fact", text=t, quote=q) for t, q in pairs]
+    kept, why = check(items, _chunk(*(("user", q) for _t, q in pairs)), "abc", VaultStore(tmp_path))
+    assert len(kept) == 4 and why["wider"] == 0
 
 
 def test_derive_proposes_no_patterns(tmp_path: Path) -> None:

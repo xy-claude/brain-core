@@ -57,7 +57,7 @@ LOCK_WAIT = 1800.0  # seconds a run waits for another workspace's run to free th
 SECTION = "Derived proposals"
 KINDS = ("fact", "decision", "correction")  # one session shows no pattern: dream proposes them
 _TOOL = ("$ ", "[", "→")  # how the transcript parser starts a tool call or a tool result
-_SPECIFIC = re.compile(r"[\d/\\~_=`]|\w\.\w")  # a number, path, variable or file name
+_SPECIFIC = re.compile(r"[\d/\\~_=`$]|\w\.\w|^\W*\.\w")  # a number, path, variable, file
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")  # the prompt asks for dates in this form
 _EDGE = "\"'`()[]{}<>,.;:!?*\u201c\u201d\u2018\u2019"  # punctuation around a word, not in it
 
@@ -138,11 +138,12 @@ def _speech(raw: bytes, stem: str, own: set[str], epoch: datetime) -> tuple[list
     if b"isCompactSummary" in raw or b"brain_remember" in raw:
         try:
             obj = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             return [], []
         if not isinstance(obj, dict) or obj.get("isCompactSummary"):
             return [], []  # a summary of earlier turns is not something the user said
-        content = (obj.get("message") or {}).get("content")
+        message = obj.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict) or block.get("type") != "tool_use":
                 continue
@@ -234,20 +235,23 @@ def check(
 
 def _wider(text: str, quote: str) -> bool:
     """Whether ``text`` names a detail ``quote`` lacks: a word with a digit, a slash, a
-    backslash, a tilde, an underscore, an equals sign, a backtick or a dot inside it (a path, a
-    number, a variable, a file name). Plain words are not checked: a paraphrase is fine. ISO
-    dates are exempt, since the prompt asks for dates in that form."""
+    backslash, a tilde, an underscore, an equals sign, a dollar sign, a backtick, a dot inside it
+    or a leading dot (a path, a number, a variable, a file name, a dotfile). It must stand whole
+    in the quote: ``app.py`` is not in ``webapp.py``. Plain words are not checked: a paraphrase
+    is fine. ISO dates are exempt, since the prompt asks for dates in that form."""
     held = _fold(quote)
     for word in text.split():
-        token = word.strip(_EDGE).casefold()
+        token = word.lstrip(_EDGE.replace(".", "")).rstrip(_EDGE).casefold()  # .env keeps its dot
         if (
             not _SPECIFIC.search(word)
             or not any(c.isalnum() for c in token)
             or _ISO_DATE.fullmatch(token)
         ):
             continue
-        lead = r"(?<!\d)(?<!\d\.)" if token[0].isdigit() else ""  # 6 is not in 3.6 or 16
-        tail = r"(?!\.?\d)" if token[-1].isdigit() else ""
+        # 6 is not in 3.6 or 16, app.py not in webapp.py; 3.6 is in v3.6
+        a, z = token[0], token[-1]
+        lead = r"(?<!\d)(?<!\d\.)" if a.isdigit() else r"(?<![\w.])" if a.isalpha() else ""
+        tail = r"(?!\.?\d)" if z.isdigit() else r"(?!\.?\w)" if z.isalpha() else ""
         if not re.search(lead + re.escape(token) + tail, held):
             return True
     return False
