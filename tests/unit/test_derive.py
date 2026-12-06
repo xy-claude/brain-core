@@ -688,7 +688,9 @@ def test_any_runner_failure_keeps_the_cursor(tmp_path: Path) -> None:
     assert run(agent, run=good, now=NOW)["staged"] == 1 and len(good.prompts) == 1
 
 
-def test_a_lock_held_too_long_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_lock_that_cannot_be_taken_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     class Busy:
         """The lock file cannot be made."""
 

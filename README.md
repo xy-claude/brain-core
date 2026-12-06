@@ -148,6 +148,8 @@ derive:
 
 Each proposal carries a quote that must appear word for word in what the model read, from the speaker it names; an item without one is dropped, so the model cannot invent what was said. A page pasted into a session is part of what was said, though, and can be quoted: that is why nothing is saved until you or the agent confirm the line with `brain_remember`. A deleted line does not come back. What leaves the machine: the user and assistant prose of this project's past sessions, masked for secrets as the transcript index is, goes to Anthropic through the runner the block names. Tool calls and their output are not sent. `brain derive --dry-run` prints what a run would stage.
 
+A run never reads further back than 14 days, however long derive was off. `calls` is 1 to 50 and `backfill_days` 0 to 14. When the call cap stops a run, the daily brief says "Derive reached its call cap; older sessions wait for the next run". The model runs for one workspace at a time: a run waits up to 30 minutes for another workspace's run to free the model lock, then is skipped with an error in the brief.
+
 ## The five tools
 
 | Tool | One call does |

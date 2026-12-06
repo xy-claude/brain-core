@@ -117,3 +117,10 @@ def test_derive_calls_must_be_positive() -> None:
 def test_derive_backfill_cannot_be_negative() -> None:
     with pytest.raises(ValidationError):
         BrainConfig.model_validate({"name": "a", "derive": {"backfill_days": -1}})
+
+
+def test_derive_backfill_is_at_most_fourteen_days() -> None:
+    with pytest.raises(ValidationError):
+        BrainConfig.model_validate({"name": "a", "derive": {"backfill_days": 15}})
+    d = BrainConfig.model_validate({"name": "a", "derive": {"backfill_days": 14}}).derive
+    assert d is not None and d.backfill_days == 14
