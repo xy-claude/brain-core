@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+### Fixed
+- `brain init` names the files it kept with `/` on Windows too, as the rest of its output does (`.claude\settings.json` became `.claude/settings.json`).
+
 ## [0.22.4] - 2026-12-06
 
 ### Fixed

@@ -102,7 +102,7 @@ def init_agent(
             continue  # --force refreshes rules and skills, never the user's memory
         if dest.exists() and not force:
             # a repo's own .claude/settings.json, rules or hooks: never replaced unasked
-            kept.append(str(dest.relative_to(target)))
+            kept.append(dest.relative_to(target).as_posix())  # one form on every OS
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         if src.suffix in _TEXT:
