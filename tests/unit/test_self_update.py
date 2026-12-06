@@ -181,7 +181,8 @@ def test_refused_while_another_install_runs(tmp_path: Path) -> None:
 def test_refusals_change_nothing(tmp_path: Path) -> None:
     p = plan_for(tmp_path / "git", GIT)
     assert "installed from git https://github.com/xy-claude/brain-core?rev=v0.20.0" in p.refusal
-    assert f"uv tool install 'brain-core-mcp[vectors]=={NEWER}' --python 3.12" in p.refusal
+    move = ["uv", "tool", "install", f"brain-core-mcp[vectors]=={NEWER}", "--python", "3.12"]
+    assert self_update.shown(move) in p.refusal  # quoted for the platform's own shell
     assert p.command == []
     assert "PyPI could not be asked" in plan_for(tmp_path / "offline", latest=None).refusal
     assert "PyPI could not be asked" in plan_for(tmp_path / "odd", latest="soon").refusal
