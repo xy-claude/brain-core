@@ -184,16 +184,21 @@ def plan(
     if procs is None:
         return refuse("the process list cannot be read, so another install cannot be ruled out")
     own = _ancestry(procs, me)
-    for pid, _ppid, cmd in procs:
-        installing = _UV_TOOL.search(cmd) and (PACKAGE in cmd or "--all" in cmd)
+    text = {pid: cmd for pid, _ppid, cmd in procs}
+    for pid, ppid, cmd in procs:
+        if ppid in own and cmd == text.get(ppid):
+            continue  # our own shell forked for a pipeline: it carries its text until it execs
+        # "brain-core", not the package name: the installers install from git+…/brain-core@REF
+        installing = _UV_TOOL.search(cmd) and ("brain-core" in cmd or "--all" in cmd)
         if pid not in own and (installing or _UPDATE.search(cmd)):
             return refuse(f"another install is running (pid {pid}: {cmd[:160]}): let it finish")
     if not latest or not update._key(latest):
         return refuse("PyPI could not be asked for the newest version; nothing was installed")
     python = ["--python", r.python] if r.python else []
+    with_ = [x for o in r.others if not source(o) for x in ("--with", requirement(o))]
     where = source(r.main) or next((source(o) for o in r.others if source(o)), "")
     if where:
-        move = ["uv", "tool", "install", requirement(r.main, f"=={latest}"), *python]
+        move = ["uv", "tool", "install", requirement(r.main, f"=={latest}"), *with_, *python]
         return refuse(
             f"brain-core is installed from {where}, and `brain update` moves PyPI installs only. "
             f"To move to the {latest} release on PyPI: {shown(move)}"
@@ -203,7 +208,6 @@ def plan(
         return p
     # a pin moves to the new version; no pin, or a range, stays as written
     pinned = r.main.get("specifier", "").startswith("==")
-    with_ = [x for o in r.others for x in ("--with", requirement(o))]
     p.new = latest
     p.command = [
         "uv", "tool", "install", requirement(r.main, f"=={latest}" if pinned else None),

@@ -15,6 +15,7 @@ from brain_core import __version__, self_update, update
 from brain_core.cli.main import app
 
 NEWER = "99.0.0"
+PS = "Win32_Process" if sys.platform == "win32" else "ps -A"  # how the process list is read
 PINNED = """[tool]
 requirements = [{ name = "brain-core-mcp", extras = ["vectors"], specifier = "==0.20.0" }]
 python = "3.14"
@@ -129,17 +130,17 @@ def test_dry_run_prints_the_command_quoted(tmp_path: Path, monkeypatch: pytest.M
         f"  10     9 {env}/bin/python /home/u/.local/bin/brain update\n"
         "  21     1 /x/python /home/u/.local/bin/brain serve\n"
     )
-    fake = Fake({"tool dir": (0, f"{tools}\n", ""), "ps -A": (0, ps, "")})
+    fake = Fake({"tool dir": (0, f"{tools}\n", ""), PS: (0, ps, "")})
     monkeypatch.setattr(self_update, "run", fake)
     monkeypatch.setattr(update, "latest", lambda timeout=5.0: NEWER)
     monkeypatch.setattr(sys, "prefix", str(env))
     r = CliRunner().invoke(app, ["update"])
     assert r.exit_code == 0, r.output
-    quoted = "'brain-core-mcp[vectors]==99.0.0'"  # [vectors] is a glob to zsh unquoted
+    command = ["uv", "tool", "install", f"brain-core-mcp[vectors]=={NEWER}", "--python", "3.14"]
     assert r.output.splitlines() == [
         f"brain-core {__version__} -> {NEWER} on PyPI",
         "installed as: brain-core-mcp[vectors]==0.20.0, Python 3.14",
-        f"would run: uv tool install {quoted} --python 3.14 --upgrade-package brain-core-mcp",
+        f"would run: {self_update.shown([*command, '--upgrade-package', 'brain-core-mcp'])}",
         f"then: check that `brain version` says {NEWER} and that torch, sentence_transformers, "
         "numpy import, and stop the embed worker",
         f"1 brain server(s) running (pid 21): each keeps {__version__} until Claude Code or the "
@@ -147,21 +148,32 @@ def test_dry_run_prints_the_command_quoted(tmp_path: Path, monkeypatch: pytest.M
         "dry run: nothing installed. Run `brain update --apply` to install.",
     ]
     assert not [c for c in fake.calls if "install" in c]
+    if sys.platform != "win32":  # [vectors] is a glob to zsh unquoted
+        assert f"would run: uv tool install 'brain-core-mcp[vectors]=={NEWER}'" in r.output
 
 
 def test_refused_while_another_install_runs(tmp_path: Path) -> None:
     others = [
         (50, 1, "/home/u/.local/bin/uv tool install brain-core-mcp[vectors]==0.20.1"),
         (51, 1, "uv tool upgrade --all"),
+        (
+            53,
+            1,
+            "uv tool install --python 3.12 --force git+https://github.com/xy-claude/brain-core@v1",
+        ),
         (52, 1, "/x/python /home/u/.local/bin/brain update --apply"),
     ]
     for proc in others:
         p = plan_for(tmp_path / str(proc[0]), procs=[proc])
         assert f"another install is running (pid {proc[0]}" in p.refusal
     # the shell that ran this very command names it too: that is not another install
-    mine = [(9, 1, "zsh -c brain update --apply"), (10, 9, "/x/python /x/brain update --apply")]
+    shell = "zsh -c brain update --apply | tee log"
+    mine = [(9, 1, shell), (10, 9, "/x/python /x/brain update --apply"), (11, 9, shell)]
     harmless = [(60, 1, "uv tool install ruff"), (61, 1, "brain update")]
-    assert plan_for(tmp_path / "own", procs=mine + harmless).refusal == ""
+    assert plan_for(tmp_path / "own", procs=mine + harmless).refusal == ""  # 11: the fork for tee
+    # a second run started from the same shell is another install all the same
+    twice = [*mine, (12, 9, "/x/python /x/brain update --apply")]
+    assert "another install is running (pid 12" in plan_for(tmp_path / "twice", procs=twice).refusal
     unread = self_update.plan(NEWER, *tool(tmp_path / "unread", PINNED), None, 10)
     assert "process list cannot be read" in unread.refusal
 
@@ -196,14 +208,15 @@ def answers(imports: tuple[int, str, str] = (0, "", "")) -> Fake:
 def test_apply_checks_version_and_imports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake = answers()
     monkeypatch.setattr(self_update, "run", fake)
-    lines, ok = self_update.apply(plan_for(tmp_path))
+    p = plan_for(tmp_path)
+    lines, ok = self_update.apply(p)
     assert ok, lines
     assert [c[:3] for c in fake.calls] == [
         ["uv", "tool", "install"],
-        ["/home/u/.local/bin/brain", "version"],
-        [str(tmp_path / "tools/brain-core-mcp/bin/python"), "-c",
-         "import torch, sentence_transformers, numpy"],
+        [str(Path("/home/u/.local/bin/brain")), "version"],
+        [str(p.python), "-c", "import torch, sentence_transformers, numpy"],
     ]  # fmt: skip
+    assert p.python is not None and p.python.parent.parent == tmp_path / "tools/brain-core-mcp"
     assert lines == [
         f"installed brain-core {NEWER} (torch, sentence_transformers, numpy import)",
         "embed worker: not running",
@@ -217,7 +230,7 @@ def test_import_check_failing_says_how_to_go_back(
     tools, env = tool(tmp_path, PINNED)
     fake = Fake({
         "tool dir": (0, f"{tools}\n", ""),
-        "ps -A": (0, "", ""),
+        PS: (0, "", ""),
         "tool install": (0, "", ""),
         "brain version": (0, f"{NEWER}\n", ""),
         "-c import": (1, "", "Traceback ...\nModuleNotFoundError: No module named 'torch'\n"),
@@ -231,10 +244,8 @@ def test_import_check_failing_says_how_to_go_back(
         "ERROR: torch, sentence_transformers, numpy do not all import: "
         "ModuleNotFoundError: No module named 'torch'"
     ) in r.output
-    assert (
-        f"to go back to {__version__}: uv tool install "
-        f"'brain-core-mcp[vectors]=={__version__}' --python 3.14"
-    ) in r.output
+    back = ["uv", "tool", "install", f"brain-core-mcp[vectors]=={__version__}", "--python", "3.14"]
+    assert f"to go back to {__version__}: {self_update.shown(back)}" in r.output
     installs = [c for c in fake.calls if c[:3] == ["uv", "tool", "install"]]
     assert len(installs) == 1 and "--force" not in installs[0]
 
