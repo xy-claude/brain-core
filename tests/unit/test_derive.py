@@ -129,6 +129,14 @@ def test_a_line_without_newline_is_not_read(tmp_path: Path) -> None:
     assert chunk.end_line == 1
 
 
+def test_derive_reads_past_a_line_that_is_not_an_object(tmp_path: Path) -> None:
+    path = tmp_path / "c1a27877-0000.jsonl"
+    valid = _jsonl([("user", "Where do the release notes go?")])
+    path.write_text('[1, 2]\n"text"\n42\nnull\n' + valid, encoding="utf-8")
+    (chunk,) = chunks(path, 0, EPOCH)
+    assert [(r.role, r.text) for r in chunk.rows] == [("user", "Where do the release notes go?")]
+
+
 def test_rows_before_the_epoch_are_not_read(tmp_path: Path) -> None:
     path = _file(tmp_path, [("user", "An old request from January.", "2026-01-01T10:00:00Z")])
     assert [c.rows for c in chunks(path, 0, datetime(2026, 6, 1, tzinfo=UTC))] == [[]]

@@ -95,6 +95,8 @@ def _rows(
         obj = json.loads(raw)
     except ValueError:
         return []
+    if not isinstance(obj, dict):
+        return []
     role = obj.get("type")
     if role not in ("user", "assistant") or obj.get("isMeta"):
         return []

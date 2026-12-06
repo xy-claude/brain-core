@@ -153,3 +153,16 @@ def test_project_dir_falls_back_to_the_legacy_underscore_folder(tmp_path: Path) 
     assert project_dir(root, agent) == legacy  # only the old folder exists
     dashed.mkdir(parents=True)
     assert project_dir(root, agent) == dashed  # the new one wins once it exists
+
+
+def test_a_line_that_is_not_an_object_is_skipped(db: Database, tmp_path: Path) -> None:
+    agent_root = tmp_path / "agent"
+    agent_root.mkdir()
+    folder = project_dir(tmp_path / "projects", agent_root)
+    folder.mkdir(parents=True)
+    valid = _line("user", "Where do the release notes go?", "u1")
+    lines = ["[1, 2]", '"text"', "42", "null", valid]
+    (folder / "abcd1234-5678.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert index(db, tmp_path / "projects", agent_root) == {"files": 1, "added": 1}
+    texts = [r["text"] for r in db.fetchall("SELECT text FROM transcripts")]
+    assert texts == ["Where do the release notes go?"]
