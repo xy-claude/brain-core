@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-06
+
 ### Fixed
 - **One stale copy of PyPI's answer no longer hides a new release from `brain update` and the update notice.** PyPI's CDN caches the JSON API's answer and the package index's apart, and on release days each lagged a new version for some minutes while the other had it; a query string or a no-cache header comes back from the same cache. The newest version is now the newer of the two answers; from the index it counts only releases with a file that is not yanked, and no pre-release. When both lag, it says there is nothing to install, as before.
 - **The command `brain update` plans and runs carries `--refresh-package brain-core-mcp`, and so does the line for a `brain` older than 0.21.0 in the README and `docs/INSTALL.md`.** `--upgrade-package` already implies it in uv 0.11, so this says outright what uv does; on the line printed for a git or folder install, which has no `--upgrade-package`, it does the work. The restore line stays without it, so it still works offline.
