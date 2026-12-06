@@ -4,6 +4,19 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.22.4] - 2026-12-06
+
+### Fixed
+- **`brain_remember` through MCP refuses an `extra` key it does not document.** The keys went through to the stores' own fields: `extra={'retired': ...}` on a line already held took it out of recall, `retired: no` brought back one a person retired, and `when` or `domain` broke the write. A page the agent read could ask for any of these. The tool now names the key it refused; the documented keys work as before, and calls from Python (`Agent.brain_remember`) are unchanged.
+- **`brain purge` of a titled pattern removes every copy of its text.** patterns.md holds the title with the text, while the SQLite row and the save event hold the text alone, so purge left both and reported nothing left. It now looks for the text without the title. A titled pattern whose text is under 12 characters is refused as too short to purge safely, as a short fact already was.
+- **A second `brain retire`, or a second `--undo`, of the same record is written.** record_meta.md skipped a line it held anywhere, while the last line for a record decides; so retire, undo and retire again left the record in recall, and a second undo left it hidden, each while the command said it was done. A line is now skipped only when it repeats that record's last line. Setting an earlier `until` again works the same way.
+- **A typo in traits.yaml no longer stops `brain daily`, `brain_status` or the session close.** The YAML error is reported under attention as "traits not computed", as an unreadable folder already was, and `brain_session('end')` writes the state and the close marker without the trait movement.
+- **`docs/GUIDE.md` and `docs/THREAT_MODEL.md` list what derive and dream send.** The guide's "Nothing in someone's cloud" line named only Hindsight, the update check and distill; it now names the features that send text to Anthropic (derive, dream, mental models, the model judge) and links the threat model's table, which gains a row for derive and one for dream.
+
+### Changed
+- **`brain init` keeps a file that is already there** unless `--force` is given, and lists what it kept. In a repo with its own `.claude/settings.json`, rules or hooks and no CLAUDE.md, it replaced them with no backup. Merge brain-core's version of a kept file by hand, or run again with `--force`.
+- **The README's system and session diagrams, and the guide's architecture map, show `brain derive`, `brain dream` and the optional model they call.** `docs/ARCHITECTURE.md` no longer calls itself 0.18.0.
+
 ## [0.22.3] - 2026-12-06
 
 ### Changed
