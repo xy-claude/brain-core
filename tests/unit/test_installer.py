@@ -84,7 +84,7 @@ def test_install_sh_parses_and_refuses_without_agent() -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="install.sh is the macOS and Linux installer")
-def test_install_sh_picks_a_provider_that_starts_and_keeps_a_lite_agent_lite(
+def test_install_sh_adds_hindsight_only_when_asked_and_an_agent_keeps_what_it_was_made_with(
     tmp_path: Path,
 ) -> None:
     bin_dir = tmp_path / ".local" / "bin"  # first on PATH: every tool the script runs is a recorder
@@ -106,26 +106,110 @@ def test_install_sh_picks_a_provider_that_starts_and_keeps_a_lite_agent_lite(
         )
         return r, calls.read_text() if calls.exists() else ""
 
-    r, said = run("--desktop")  # the README line, no key in the shell
+    # a plain line is keywords and search keys; --lite, the old way to say so, still runs
+    for flags in (("--desktop",), ("--lite",), ("--lite", "--provider", "openai")):
+        r, said = run(*flags)
+        assert r.returncode == 0, (flags, r.stderr)
+        assert "--lite" in said and "hindsight install" not in said, flags  # brain init ... --lite
+        assert "Search by words and search keys" in r.stdout, flags
+    r, said = run("--hindsight", "--desktop")  # asked for, no key in the shell: the Claude login
     assert r.returncode == 0, r.stderr
     assert "brain hindsight install --provider claude-code" in said and "--lite" not in said
     assert "no Linux build" in r.stdout and "brain desktop" not in said
-    _, said = run(ANTHROPIC_API_KEY="k")
+    _, said = run("--hindsight", ANTHROPIC_API_KEY="k")
     assert "brain hindsight install --provider anthropic" in said
+    _, said = run("--dashboard")  # one of Hindsight's settings asks for Hindsight
+    assert "brain hindsight install --provider claude-code --dashboard" in said
     r, said = run("--provider", "openai")  # Hindsight would never start: refuse before any step
     assert r.returncode == 2 and "OPENAI_API_KEY" in r.stderr and said == ""
-    _, said = run("--lite")
-    assert "--lite" in said and "hindsight install" not in said
+    r, said = run("--lite", "--hindsight")
+    assert r.returncode == 2 and "opposite" in r.stderr and said == ""
     agent = tmp_path / "Agents" / "Atlas"
     agent.mkdir(parents=True)
     (agent / "brain.yaml").write_text("stores:\n  # hindsight:  # lite\n")
-    r, said = run()
-    assert "stays lite" in r.stdout and "hindsight install" not in said and "cron install" in said
+    r, said = run("--hindsight")  # an existing brain.yaml is never rewritten: it says how instead
+    assert "made without Hindsight" in r.stdout and "hindsight install" not in said
+    assert "cron install" in said
     (agent / "brain").mkdir()
     (agent / "brain.yaml").rename(agent / "brain" / "brain.yaml")  # the brain/ folder layout
     r, said = run()
     assert "already initialised" in r.stdout and "brain init" not in said, said
-    assert "stays lite" in r.stdout and "hindsight install" not in said
+    assert "hindsight install" not in said
+    (agent / "brain" / "brain.yaml").write_text("stores:\n  hindsight:\n    url: x\n")
+    r, said = run()  # an agent made with Hindsight keeps it on a plain run
+    assert "made with Hindsight and keeps it" in r.stdout
+    assert "brain hindsight install --provider claude-code" in said
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="install.sh is the macOS and Linux installer")
+def test_install_sh_vectors_go_on_a_fresh_install_and_are_only_shown_for_what_exists(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
+    for name in ("node", "claude"):
+        (bin_dir / name).write_text('#!/bin/sh\necho "$(basename "$0") $*" >> "$HOME/calls"\n')
+    (bin_dir / "uname").write_text("#!/bin/sh\necho Linux\n")
+    # brain, once uv installs it: init writes a brain.yaml as the template does
+    brain = (
+        '#!/bin/sh\necho "brain $*" >> "$HOME/calls"\n'
+        'if [ "$1" = init ]; then mkdir -p "$4/brain"; printf "stores:\\n  vault: ./vault\\n"'
+        ' > "$4/brain/brain.yaml"; fi\n'
+    )
+    (tmp_path / "brain.stub").write_text(brain)
+    (bin_dir / "uv").write_text(
+        '#!/bin/sh\necho "uv $*" >> "$HOME/calls"\n'
+        'case "$*" in\n'
+        '  "tool list --show-extras") printf "%s\\n" "${UV_LIST:-}";;\n'
+        '  "tool dir") echo "$HOME/uvtools";;\n'
+        '  "tool install "*) cp "$HOME/brain.stub" "$HOME/.local/bin/brain";'
+        ' chmod +x "$HOME/.local/bin/brain";;\n'
+        "esac\n"
+    )
+    py = tmp_path / "uvtools" / "brain-core-mcp" / "bin" / "python"
+    py.parent.mkdir(parents=True)
+    py.write_text('#!/bin/sh\nexit "${NO_IMPORT:-0}"\n')  # the tool's Python: the import check
+    for stub in (*bin_dir.iterdir(), py):
+        stub.chmod(0o755)
+    calls, cfg = tmp_path / "calls", tmp_path / "Agents" / "Atlas" / "brain" / "brain.yaml"
+    vectors = "  vectors: {model: Qwen/Qwen3-Embedding-0.6B}"
+
+    def run(*args: str, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
+        calls.unlink(missing_ok=True)
+        r = subprocess.run(
+            [BASH, str(ROOT / "install.sh"), "--agent", "Atlas", *args],
+            env={"HOME": str(tmp_path), "PATH": f"{bin_dir}:/usr/bin:/bin", **env},
+            capture_output=True,
+            text=True,
+        )
+        assert r.returncode == 0, r.stderr
+        return r, calls.read_text() if calls.exists() else ""
+
+    def fresh() -> None:
+        (bin_dir / "brain").unlink(missing_ok=True)
+        shutil.rmtree(tmp_path / "Agents", ignore_errors=True)
+
+    fresh()
+    r, said = run("--vectors")  # a fresh install with a new agent: the extra and the line
+    assert "uv tool install --python 3.12 --refresh brain-core-mcp[vectors]" in said
+    assert cfg.read_text().splitlines()[:2] == [
+        "stores:",
+        vectors + "  # local search by meaning (install.sh --vectors)",
+    ]
+    assert "brain index" in said and "Local vectors (search by meaning)" in r.stdout
+    fresh()
+    r, said = run("--vectors", NO_IMPORT="1")  # the libraries do not import: no line
+    assert "not turned on" in r.stdout and "vectors:" not in cfg.read_text()
+    assert "brain index" not in said
+    before = cfg.read_text()
+    r, said = run("--vectors")  # brain-core already installed without the extra: shown, not run
+    assert "installed without local vectors" in r.stdout and "uv tool install" not in said
+    assert cfg.read_text() == before and "brain index" not in said
+    has = "brain-core-mcp v0.22.2 [extras: vectors] [CPython 3.12.13]"
+    r, said = run("--vectors", UV_LIST=has)  # an existing agent: the line is shown, not written
+    assert "add this line under stores:" in r.stdout and cfg.read_text() == before
+    _, said = run("--ref", "v9.9.9", UV_LIST=has)  # a --ref reinstall keeps the extra it had
+    assert "brain-core-mcp[vectors] @ git+https://github.com/xy-claude/brain-core@v9.9.9" in said
 
 
 def test_windows_dry_run_writes_only_the_launcher(
@@ -237,6 +321,12 @@ def test_install_ps1_parses_and_refuses_a_bad_agent_name() -> None:
         text=True,
     )
     assert r.returncode != 0 and "-Agent must be" in r.stderr + r.stdout
+    r = subprocess.run(  # refused before any step: nothing is installed
+        [pwsh, "-NoProfile", "-File", str(script), "-Agent", "Atlas", "-Lite", "-Hindsight"],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode != 0 and "opposite things" in r.stderr + r.stdout
     code = [ln for ln in script.read_text().splitlines() if not ln.lstrip().startswith("#")]
     exits = [ln for ln in code if re.search(r"\bexit\s+[$\d]", ln)]
     assert not exits, "exit would close the user's PowerShell window"

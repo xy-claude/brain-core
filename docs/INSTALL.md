@@ -2,11 +2,12 @@
 
 Every step, every flag and the common problems. The short version is in the [README](../README.md#install).
 
-Both lines install the same things: the agent, Hindsight (the vector store, about 2 GB), the daily and weekly jobs, Claude Code, and the connection to the Claude desktop app. No API key is needed.
+Both lines install the same things, in about a minute: the `brain` command, the agent, the daily and weekly jobs, Claude Code, and the connection to the Claude desktop app. No API key is needed. The agent searches by words and by the search keys saved with each memory; search by meaning is one flag more.
 
 | You want | macOS and Linux | Windows |
 |---|---|---|
-| The quick install: about a minute, no Hindsight | add `--lite` | add `-Lite` |
+| Local search by meaning (large: torch and a 1.3 GB model) | add `--vectors` | not yet |
+| Hindsight, a self-hosted memory service (about 2 GB) | add `--hindsight` | add `-Hindsight` |
 | Claude Code only, not the desktop app | remove `--desktop` | remove `-Desktop` |
 
 ## Before you start
@@ -14,8 +15,8 @@ Both lines install the same things: the agent, Hindsight (the vector store, abou
 | You need | Why | Check |
 |---|---|---|
 | macOS, Linux with systemd, or Windows 10 1809+ | the installer sets up a background service and cron (Windows: a logon entry and scheduled tasks) | `uname`, or `winver` |
-| about 2 GB of disk and 10 minutes, or `--lite` (`-Lite` on Windows) | Hindsight ships an embedded Postgres and a CPU embedding model; lite skips it | |
-| a Claude Code login, or an Anthropic API key, or lite | Hindsight uses an LLM to reason over memories: the key when `ANTHROPIC_API_KEY` is set, otherwise your Claude Code login | `echo $ANTHROPIC_API_KEY` |
+| a minute; more disk and time with `--vectors` or `--hindsight` | local vectors bring torch and a 1.3 GB model; Hindsight brings an embedded Postgres and a model (about 2 GB) | |
+| with `--hindsight`: a Claude Code login or an Anthropic API key | Hindsight uses an LLM to reason over memories: the key when `ANTHROPIC_API_KEY` is set, otherwise your Claude Code login | `echo $ANTHROPIC_API_KEY` |
 | Claude Code | the agent runs inside it; the installer adds it if missing | `claude --version` |
 
 Pick two names before you run the command: the agent's name (`--agent`), which becomes its folder and identity, and your own (`--user`), which is how the agent addresses you. Both can be changed later by editing `CLAUDE.md`.
@@ -28,11 +29,15 @@ Pick two names before you run the command: the agent's name (`--agent`), which b
 curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent Atlas --user Alex --desktop
 ```
 
-In a hurry, or no 2 GB to spare? Add `--lite`: vault plus SQLite full-text search, no Hindsight, installed in about a minute. Everything in the five tools works, including search keys, which is how a question in other words finds a memory. What you give up is Hindsight's weekly reflection, the one step only Hindsight runs. Search by meaning can come from local vectors instead: the `[vectors]` extra, set up as in [Does it work?](EVALS.md), on macOS and Linux for now. Mental models do not need Hindsight either: `brain models` writes them through your Claude Code login or an API key ([Mental models](GUIDE.md#mental-models)). The recall numbers in [Does it work?](EVALS.md) are measured without Hindsight on the recall path. Upgrade any time with `brain hindsight install`, then uncomment the `hindsight:` block in `brain.yaml`.
+That line is vault plus SQLite full-text search, installed in about a minute. Everything in the five tools works, including search keys, which is how a question in other words finds a memory. The recall numbers in [Does it work?](EVALS.md) are measured this way, without Hindsight on the recall path. Mental models need nothing more: `brain models` writes them through your Claude Code login or an API key ([Mental models](GUIDE.md#mental-models)).
+
+For search by meaning, add `--vectors`: brain-core is installed with the `[vectors]` extra (torch), a new agent's `brain.yaml` gets a `vectors:` line, and the first index downloads a 1.3 GB embedding model. It runs on macOS and Linux for now, and indexing on a CPU alone is slow ([Does it work?](EVALS.md)). Or add `--hindsight` for Hindsight, a self-hosted memory service of about 2 GB, which also writes a weekly reflection. `--lite`, the old way to ask for the plain install, still runs.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent Atlas --user Alex --desktop --lite
+curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent Atlas --user Alex --desktop --vectors
 ```
+
+An agent that already exists keeps the search it was made with: the installer never rewrites its `brain.yaml`. Run with `--vectors` or `--hindsight` on it, the line prints what to add instead: a `vectors:` line, or `brain hindsight install` and the `hindsight:` block to uncomment. An agent made with Hindsight keeps it when the line is run again.
 
 What it does, in order. Re-running skips what is already there, so after a failure you fix the cause and run the same line again.
 
@@ -42,7 +47,7 @@ What it does, in order. Re-running skips what is already there, so after a failu
 == 3/8 uv, gh, gitleaks, node, Claude Code
 == 4/8 brain-core                    installed with uv tool
 == 5/8 Agent Atlas at ~/Agents/Atlas  32 files
-== 6/8 Hindsight (vector store)      service: healthy
+== 6/8 Search                        by words and search keys
 == 7/8 Cron                          daily 06:07, weekly Sun 07:13
 == 8/8 Doctor                        Brain: OK
 ```
@@ -54,7 +59,7 @@ What it does, in order. Re-running skips what is already there, so after a failu
 | 3 | installs `uv`, `gh`, `gitleaks`, `node` and Claude Code with Homebrew | anything already present is left alone |
 | 4 | installs the `brain` command from PyPI with `uv tool` | `--ref v0.9.0` pins a git tag instead. Run again, it updates `brain` with `brain update --apply` (a `brain` older than 0.21.0: `uv tool upgrade`) |
 | 5 | runs `brain init` and writes the agent folder | an existing `brain.yaml` is never overwritten |
-| 6 | installs Hindsight as a launchd service on `127.0.0.1:8888` | first start downloads the embedding model; give it a few minutes |
+| 6 | search by meaning, when asked: `--vectors` turns on local vectors for a new agent and runs the first index; `--hindsight` installs Hindsight as a launchd service on `127.0.0.1:8888` | the first index, or Hindsight's first start, downloads a model; give it a few minutes |
 | 7 | installs `brain daily` and `brain weekly` as launchd agents | |
 | 8 | runs `brain doctor` on the new agent | `brain doctor ~/Agents/Atlas` repeats it any time |
 | + | with `--desktop`: connects the agent to the Claude desktop app | see [Claude desktop app](#claude-desktop-app) |
@@ -67,7 +72,7 @@ One thing the installer cannot do for you:
 claude                                  # sign in to Claude Code once
 ```
 
-Hindsight needs an LLM to reason over memories, and the installer picks one that works. With `ANTHROPIC_API_KEY` in your shell it uses that key. Without it, Hindsight uses your Claude Code login, and the installer says so; that mode is for personal use only. To move to a key later:
+With `--hindsight`: Hindsight needs an LLM to reason over memories, and the installer picks one that works. With `ANTHROPIC_API_KEY` in your shell it uses that key. Without it, Hindsight uses your Claude Code login, and the installer says so; that mode is for personal use only. To move to a key later:
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...     # add it to ~/.zshrc too
@@ -79,12 +84,14 @@ brain hindsight install                 # copies the key into ~/.config/hindsigh
 | `--agent NAME` | the agent's name (required) |
 | `--user Alex` | how the agent addresses you |
 | `--dir PATH` | where the agent lives, default `~/Agents/NAME` |
-| `--provider` | `anthropic`, `openai`, or `claude-code` (your Claude Code login; personal use only). Left out: `anthropic` when `ANTHROPIC_API_KEY` is set, otherwise `claude-code`. A provider you name needs its key in the shell, or the installer stops before it changes anything |
-| `--api-key-env VAR` | read the key from a variable other than `<PROVIDER>_API_KEY` |
+| `--vectors` | local search by meaning: brain-core with the `[vectors]` extra, turned on for a new agent, which is then indexed (macOS and Linux). For an install or an agent that exists, it prints what to add |
+| `--hindsight` | install Hindsight. An agent made with it keeps it when the line is run again; one made without it is not changed, and the line says how to add it |
+| `--provider` | Hindsight's LLM, so it implies `--hindsight`: `anthropic`, `openai`, or `claude-code` (your Claude Code login; personal use only). Left out: `anthropic` when `ANTHROPIC_API_KEY` is set, otherwise `claude-code`. A provider you name needs its key in the shell, or the installer stops before it changes anything |
+| `--api-key-env VAR` | read Hindsight's key from a variable other than `<PROVIDER>_API_KEY`; implies `--hindsight` |
 | `--profile DIR` | a folder copied over the generic rules last, for your own doctrine |
-| `--lite` | skip Hindsight: vault + SQLite only, upgrade later. An agent made lite stays lite when the line is run again |
+| `--lite` | the plain install, now the default; kept so older lines still run. With `--hindsight` the line stops, and with `--provider`, `--api-key-env` or `--dashboard` those are ignored, as before |
 | `--desktop` | connect the agent to the Claude desktop app (macOS; skipped on Linux, which has no build of the app) |
-| `--dashboard` | the Hindsight web UI on http://localhost:9999 |
+| `--dashboard` | the Hindsight web UI on http://localhost:9999; implies `--hindsight` |
 | `--ref v0.9.0` | pin a git tag instead of the PyPI release |
 
 ## Already have an agent?
@@ -97,11 +104,11 @@ Adds `brain/brain.yaml` (with a `brain/.gitignore` for its data and page), the `
 
 ## Linux
 
-The same one line; `--desktop` is skipped, because the desktop app has no Linux build. It needs `git` and `curl` already present. It then installs `uv` from astral.sh, installs Claude Code with npm when node is present, runs Hindsight as a `systemd --user` service, and writes the two jobs into your user crontab as tagged lines it can find and replace on re-run.
+The same one line; `--desktop` is skipped, because the desktop app has no Linux build. It needs `git` and `curl` already present. It then installs `uv` from astral.sh, installs Claude Code with npm when node is present, runs Hindsight as a `systemd --user` service when asked with `--hindsight`, and writes the two jobs into your user crontab as tagged lines it can find and replace on re-run.
 
 ## Windows
 
-One line in PowerShell (Windows PowerShell 5.1 or PowerShell 7), with the same flags as on macOS in PowerShell spelling: `-Lite` for `--lite`, `-Desktop` for `--desktop`. It works under the default `Restricted` execution policy; nothing has to be changed first.
+One line in PowerShell (Windows PowerShell 5.1 or PowerShell 7), with the same flags as on macOS in PowerShell spelling: `-Hindsight` for `--hindsight`, `-Desktop` for `--desktop`. It works under the default `Restricted` execution policy; nothing has to be changed first.
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xy-claude/brain-core/main/install.ps1))) -Agent Atlas -User Alex -Desktop
@@ -115,7 +122,7 @@ Every step says what it is doing while it does it: downloads count their megabyt
 | 2 | downloads `uv` from its GitHub release and unpacks it to `~\.local\bin` | about 15 MB |
 | 3 | installs the `brain` command on Python 3.12 with `uv tool` | uv fetches Python itself. Running the line again upgrades `brain`, unless you pinned a version yourself: then `brain update` |
 | 4 | runs `brain init` and writes the agent folder (`~\Agents\Atlas`) | an existing `brain.yaml` is never overwritten |
-| 5 | installs and starts Hindsight; skipped with `-Lite` | about 2 GB; runs hidden and starts again at every logon from your own registry Run key |
+| 5 | with `-Hindsight`: installs and starts Hindsight | about 2 GB; runs hidden and starts again at every logon from your own registry Run key |
 | + | with `-Desktop`: adds brain-core to the Claude desktop app's settings | all three places the app may read, including Microsoft Store builds |
 | 6 | registers `brain daily` and `brain weekly` in Task Scheduler | tasks `brain-core.atlas.daily` and `.weekly`; they also start on battery |
 | 7 | downloads and installs Claude Code | about 330 MB, checksum checked |
@@ -126,7 +133,7 @@ The last lines are the verdict, one of two:
 ```
 == Install complete: every step above finished
   memory folder     C:\Users\Alex\Agents\Atlas
-  Hindsight         running (provider claude-code)
+  Hindsight         not installed (opt-in: -Hindsight)
   desktop app       connected and loaded
   scheduled tasks   created
   Claude Code       installed
@@ -134,7 +141,7 @@ The last lines are the verdict, one of two:
 
 or `== Install NOT complete: N step(s) did not work`, followed by each step that failed, why, and the command to run it again. Running the whole line again is always safe: what is in place is kept, and `brain` is upgraded, unless you pinned a version yourself (then `brain update`).
 
-Add `-Lite` to skip Hindsight: vault plus SQLite full-text search. The recall numbers in [Does it work?](EVALS.md) are measured without Hindsight on the recall path. The provider is chosen as on macOS (`-Provider`, `-ApiKeyEnv`). An agent made lite stays lite when the line is run again; it upgrades with `brain hindsight install`, then uncomment the `hindsight:` block in `brain.yaml`. Other options: `-Dir`, `-ProfileDir`, `-Ref`. Open a new terminal afterwards so `brain` is on PATH.
+The plain line is vault plus SQLite full-text search; the recall numbers in [Does it work?](EVALS.md) are measured without Hindsight on the recall path. Add `-Hindsight` for Hindsight; its provider is chosen as on macOS, and `-Provider` and `-ApiKeyEnv` imply `-Hindsight`. Local vectors do not run on Windows yet: `-Vectors` says so and changes nothing. `-Lite` still runs. An agent made with Hindsight keeps it when the line is run again; one made without it gets it with `brain hindsight install`, then uncomment the `hindsight:` block in `brain.yaml`. Other options: `-Dir`, `-ProfileDir`, `-Ref`. Open a new terminal afterwards so `brain` is on PATH.
 
 ## Claude desktop app
 
@@ -158,8 +165,8 @@ The desktop app has a memory of its own, kept on Anthropic's servers. The two do
 
 ```bash
 uv tool install --python 3.12 brain-core-mcp   # Python 3.12 to 3.14; or: uv tool install git+https://github.com/xy-claude/brain-core@v0.9.0
-brain init Atlas --path ~/Agents/Atlas --user Alex
-brain hindsight install          # launchd, systemd --user, or a logon entry on Windows
+brain init Atlas --path ~/Agents/Atlas --user Alex --lite   # keywords; leave out --lite for Hindsight
+brain hindsight install          # only for an agent made without --lite: launchd, systemd --user, or a logon entry on Windows
 brain cron install ~/Agents/Atlas    # launchd, crontab or Task Scheduler
 brain desktop ~/Agents/Atlas         # optional: the Claude desktop app, macOS and Windows
 brain doctor ~/Agents/Atlas
@@ -226,7 +233,8 @@ It prints the agent name, the config path, one line per store, the knowledge lin
 ## Requirements
 
 - macOS, Linux with systemd, or Windows 10 1809+ for the installer; the library and MCP run anywhere Python 3.12 does
-- optional: [Hindsight](https://github.com/vectorize-io/hindsight) (MIT) as the vector store, installed for you unless `--lite` (`-Lite` on Windows). Postgres is embedded; embeddings run on CPU
+- optional: local vectors, `brain-core-mcp[vectors]` (sentence-transformers and torch), installed with `--vectors` on macOS and Linux
+- optional: [Hindsight](https://github.com/vectorize-io/hindsight) (MIT), installed with `--hindsight` (`-Hindsight` on Windows). Postgres is embedded; embeddings run on CPU
 - with Hindsight: an LLM key for its reasoning, or a Claude Code login for personal use
 
 On PyPI the package is `brain-core-mcp` (the plain name collides with an unrelated project); the command is still `brain` and the import is still `brain_core`.

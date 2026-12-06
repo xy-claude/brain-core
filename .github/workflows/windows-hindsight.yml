@@ -77,13 +77,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: the one-liner as the README has it (Hindsight, -Desktop), under the Restricted policy a new PC ships with
+      - name: the one-liner with -Hindsight and -Desktop, under the Restricted policy a new PC ships with
         shell: powershell
         run: |
           # the runner's own policy is permissive, which hid a uv installer that exits under
           # Restricted and took the user's window with it (2026-11-09)
           $ref = "${{ github.event.pull_request.head.sha || github.sha }}"
-          $cmd = "'policy: ' + (Get-ExecutionPolicy); & ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Atlas -User Alex -Desktop -Dir '$HOME\My Agents\Atlas' -Ref $ref; 'reached the end of the installer'"
+          $cmd = "'policy: ' + (Get-ExecutionPolicy); & ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Atlas -User Alex -Hindsight -Desktop -Dir '$HOME\My Agents\Atlas' -Ref $ref; 'reached the end of the installer'"
           $out = powershell -NoProfile -ExecutionPolicy Restricted -Command $cmd
           $out
           if (-not ($out -match "policy: Restricted")) { throw "the child did not run under Restricted" }
@@ -102,18 +102,25 @@ jobs:
           if (-not ($out -match "already initialised")) { throw "the second run did not keep the agent" }
           if (-not ($out -match "already connected")) { throw "the second run did not find the desktop entry" }
           if (-not ($out -match "Install complete: every step above finished")) { throw "the second run did not complete" }
+          # a plain run keeps what the agent was made with
+          if (-not ($out -match "made with Hindsight and keeps it")) { throw "the plain second run did not keep Hindsight" }
+          if (-not ($out -match [regex]::Escape("Hindsight         running"))) { throw "Hindsight is not running after the plain second run" }
 
-      - name: -Lite skips Hindsight, and an agent made lite stays lite on a plain second run
+      - name: a plain install searches by words, -Lite and -Vectors still finish, and -Hindsight on that agent says how
         shell: powershell
         run: |
-          foreach ($flag in "-Lite", "") {
+          foreach ($flag in "", "-Lite", "-Vectors") {
             $out = powershell -NoProfile -ExecutionPolicy Restricted -Command "& ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Quick -User Alex -Dir '$HOME\My Agents\Quick' $flag"
             $out
-            foreach ($line in "Hindsight skipped (lite", "Hindsight         not installed (lite)", "Install complete: every step above finished") {
+            foreach ($line in "Search by words and search keys (Hindsight is opt-in", "Hindsight         not installed (opt-in", "Install complete: every step above finished") {
               if (-not ($out -match [regex]::Escape($line))) { throw "missing from the run with '$flag': $line" }
             }
           }
-          if (-not ($out -match "stays lite")) { throw "the plain run did not keep the lite agent lite" }
+          if (-not ($out -match "run on macOS and Linux only")) { throw "-Vectors on Windows did not say why it does nothing" }
+          $out = powershell -NoProfile -ExecutionPolicy Restricted -Command "& ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Quick -User Alex -Dir '$HOME\My Agents\Quick' -Hindsight"
+          $out
+          if (-not ($out -match "made without Hindsight")) { throw "-Hindsight on an agent made without it did not say how to add it" }
+          if (-not ($out -match "Install complete: every step above finished")) { throw "the -Hindsight run did not complete" }
 
       - name: agent, scheduled tasks and desktop entry exist
         shell: powershell

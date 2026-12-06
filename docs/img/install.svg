@@ -15,9 +15,9 @@
 <text x="24" y="276" fill="#e2e8f0" xml:space="preserve">Installed 1 executable: brain</text>
 <text x="24" y="298" fill="#fbbf24" xml:space="preserve">== 5/8 Agent Atlas at ~/Agents/Atlas</text>
 <text x="24" y="320" fill="#e2e8f0" xml:space="preserve">Agent &#x27;Atlas&#x27; written to ~/Agents/Atlas: 32 files</text>
-<text x="24" y="342" fill="#e2e8f0" xml:space="preserve">  memory: vault/ · data/brain.db · Hindsight bank atlas-brain</text>
-<text x="24" y="364" fill="#fbbf24" xml:space="preserve">== 6/8 Hindsight (vector store, provider claude-code)</text>
-<text x="24" y="386" fill="#e2e8f0" xml:space="preserve">hindsight on :8888: healthy</text>
+<text x="24" y="342" fill="#e2e8f0" xml:space="preserve">  memory: vault/ · data/brain.db (lite, no Hindsight)</text>
+<text x="24" y="364" fill="#fbbf24" xml:space="preserve">== 6/8 Search by words and search keys</text>
+<text x="24" y="386" fill="#e2e8f0" xml:space="preserve">(by meaning: --vectors for local vectors, --hindsight for Hindsight)</text>
 <text x="24" y="408" fill="#fbbf24" xml:space="preserve">== 7/8 Cron (brain daily 06:07, brain weekly Sun 07:13)</text>
 <text x="24" y="430" fill="#e2e8f0" xml:space="preserve">  wrote ~/Library/LaunchAgents/io.brain-core.atlas.daily.plist</text>
 <text x="24" y="452" fill="#e2e8f0" xml:space="preserve">  wrote ~/Library/LaunchAgents/io.brain-core.atlas.weekly.plist</text>
@@ -25,8 +25,8 @@
 <text x="24" y="496" fill="#e2e8f0" xml:space="preserve">Agent: Atlas  config: ~/Agents/Atlas/brain.yaml</text>
 <text x="24" y="518" fill="#e2e8f0" xml:space="preserve">  store sqlite    OK   sqlite facts=0</text>
 <text x="24" y="540" fill="#e2e8f0" xml:space="preserve">  store vault     OK   ~/Agents/Atlas/vault (14 notes)</text>
-<text x="24" y="562" fill="#e2e8f0" xml:space="preserve">  store hindsight OK   http://127.0.0.1:8888 bank=atlas-brain status=healthy</text>
-<text x="24" y="584" fill="#e2e8f0" xml:space="preserve">  store graph     OK   graph relations=0</text>
+<text x="24" y="562" fill="#e2e8f0" xml:space="preserve">  store graph     OK   graph relations=0</text>
+<text x="24" y="584" fill="#e2e8f0" xml:space="preserve">  store transcripts OK   transcripts: no sessions yet</text>
 <text x="24" y="606" fill="#e2e8f0" xml:space="preserve">  knowledge  0 pages, 0 raw, 0 lint issue(s)</text>
 <text x="24" y="628" fill="#e2e8f0" xml:space="preserve">  context    3250 always-loaded tokens</text>
 <text x="24" y="650" fill="#e2e8f0" xml:space="preserve">  traits     4/12 grown: Semantic memory, Decision, Metacognition, Goal management</text>
@@ -36,7 +36,7 @@
 <text x="24" y="738" fill="#e2e8f0" xml:space="preserve">Quit the Claude desktop app fully and reopen it; closing the window is not enough.</text>
 <text x="24" y="760" fill="#e2e8f0" xml:space="preserve"></text>
 <text x="24" y="782" fill="#e2e8f0" xml:space="preserve">Done. Still yours to do, once:</text>
-<text x="24" y="804" fill="#e2e8f0" xml:space="preserve">  claude            # sign in to Claude Code; Hindsight reasons through this login</text>
+<text x="24" y="804" fill="#e2e8f0" xml:space="preserve">  claude            # sign in to Claude Code</text>
 <text x="24" y="826" fill="#e2e8f0" xml:space="preserve"></text>
 <text x="24" y="848" fill="#e2e8f0" xml:space="preserve">Then: cd ~/Agents/Atlas &amp;&amp; claude</text>
 </svg>

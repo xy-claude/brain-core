@@ -23,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.s
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xy-claude/brain-core/main/install.ps1))) -Agent Atlas -User Alex -Desktop
 ```
 
-`Atlas` is your agent's name, `Alex` is yours. The line sets up everything: the `brain` command, the agent's folder, the daily and weekly jobs, Claude Code if it is missing, and the connection to the Claude desktop app. No API key is needed. It also installs Hindsight, a search by meaning of about 2 GB; add `--lite` (`-Lite` on Windows) to skip it and be done in about a minute.
+`Atlas` is your agent's name, `Alex` is yours. The line sets up everything: the `brain` command, the agent's folder, the daily and weekly jobs, Claude Code if it is missing, and the connection to the Claude desktop app. No API key is needed, and it takes about a minute. The agent searches by words and by the search keys saved with each memory. For search by meaning add `--vectors` (a local model, macOS and Linux), or `--hindsight` (`-Hindsight` on Windows) for Hindsight, a self-hosted memory service of about 2 GB.
 
 Then start Claude Code in the agent's folder:
 

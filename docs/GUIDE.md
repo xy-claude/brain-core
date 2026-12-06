@@ -15,7 +15,7 @@ brain-core is the opposite: local, five tools, markdown files you own, and an ev
 - **Sessions that start where the last one ended.** Each one opens with yesterday's brief, your decisions, the facts that changed and the corrections you gave.
 - **Five tools, not thirty.** One local MCP server the agent uses by itself.
 - **Files you can read.** Memory is markdown in a folder on your disk, indexed by SQLite and, optionally, by [Hindsight](https://github.com/vectorize-io/hindsight), a self-hosted vector memory.
-- **Nothing in someone's cloud.** Memory stays on your disk. What does go out: the LLM calls Hindsight makes to reason over memories (none with `--lite`), one version check a day to PyPI, and the pages you ask it to distill.
+- **Nothing in someone's cloud.** Memory stays on your disk. What does go out: the LLM calls Hindsight makes to reason over memories (none without Hindsight, the default), one version check a day to PyPI, and the pages you ask it to distill.
 - **Search you can check.** Every result names its file and date, a weak match is reported as weak, and recall is scored against labelled answers (the labels were written by a model and have not yet been checked by a person). The numbers, including the ones that are not flattering, are in [Does it work?](EVALS.md)
 
 It is for one person running one or more agents on their own computer. It is not a hosted service and not a team product.
@@ -173,7 +173,7 @@ Every miss that gets repaired is a miss that does not happen again, and the repa
 - That blend returned a changed value ahead of its replacement. For a memory, serving the old value is the worst kind of error.
 - Search keys closed the wording gap instead: reworded questions went from 13 of 75 found to 51 of 75, at no cost at query time.
 - Hindsight on the recall path found the same 50 of 75 at about 2 s a query against about 45 ms.
-- A keyword index needs nothing installed or kept alive, so the lite install takes about a minute and the index can be deleted and rebuilt from the files (the event log and tool metrics, which only `brain.db` keeps, are lost; `brain doctor` counts them).
+- A keyword index needs nothing installed or kept alive, so the plain install takes about a minute and the index can be deleted and rebuilt from the files (the event log and tool metrics, which only `brain.db` keeps, are lost; `brain doctor` counts them).
 
 The limit is real: about a third of reworded questions still miss, and a vector database is the better tool for a large body of documents nobody has written keys for. Hindsight stays available as an optional second store for anyone who wants one. The full table and method are in [Does it work?](EVALS.md)
 
