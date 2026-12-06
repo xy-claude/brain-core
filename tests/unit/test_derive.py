@@ -842,3 +842,16 @@ def test_a_run_that_waited_reads_from_the_cursor_the_other_run_left(
     fake = Fake([ITEM])
     out = run(agent, run=fake, now=NOW)
     assert (out["error"], out["calls"], out["staged"], fake.prompts) == (None, 0, 0, [])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a symlink needs a privilege")
+def test_a_transcript_gone_before_the_probe_is_reported_and_the_rest_is_read(
+    tmp_path: Path,
+) -> None:
+    agent = make(tmp_path)
+    path = session(tmp_path, agent, SAID)
+    (path.parent / "0gone000-0000.jsonl").symlink_to(tmp_path / "missing.jsonl")
+    fake = Fake()
+    out = run(agent, run=fake, now=NOW)
+    assert out["error"].startswith("0gone000-0000.jsonl: ")
+    assert len(fake.prompts) == 1 and "we ship on Fridays" in fake.prompts[0]
