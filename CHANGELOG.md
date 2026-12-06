@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-06
+
 ### Changed
 - **The memory page is sorted by the kind of memory.** Its sidebar lists the stars under five headers, in this order: Experiences (decisions and episodes, episodic memory), Facts (semantic), Lessons (corrections and patterns, procedural), Entities and Retired. Each header shows its star count, folds its list of topics and hides or shows all its stars at once; Retired still starts hidden. A topic belongs to its section, so the patterns under a `system` heading are a Lessons topic apart from the facts under one. Inside a section, topics whose names differ only by case or a trailing s or es are merged (`System` and `system`, `business` and `Businesses`) under the spelling most of their stars carry. The payload carries the headers in an optional `sections` field; graphify pages, which have none, keep their one flat list.
 - **The page is named for its project:** `<folder>'s Brain`, the folder that holds `brain/` (or brain.yaml, on the old layout), in the tab and the sidebar. It was `<agent name> memory`.
