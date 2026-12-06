@@ -1,4 +1,4 @@
-# Architecture (0.18.0)
+# Architecture (0.22.3)
 
 How brain-core is built today: three tiers per agent, the sync that keeps them in step, and the write and recall paths. The design reasoning is in `KNOWLEDGE_ARCHITECTURE_AUDIT.md`. What shipped when, and how it was measured, is in `KNOWLEDGE_PROGRAM_STATUS.md`. M5 (model extraction) and M6 (a Neo4j bench) were left out by the owner's decision; nothing here depends on them.
 
