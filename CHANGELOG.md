@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-06
+
 ### Added
 - **`brain update [--apply]`** moves the `uv tool` install of brain-core to the newest release on PyPI, the way it was installed. It reads uv's receipt (`uv-receipt.toml` in `uv tool dir`) and keeps the extras (`[vectors]`), what was installed with it (`--with`) and the Python; a pinned version moves to the new one, and no pin or a range stays as written. Without `--apply` it prints the `uv tool install … --upgrade-package brain-core-mcp` command and changes nothing, as `brain move` does. With it, it runs that command (never `--force`, which once dropped `[vectors]` and left every recall on keywords), then checks that `brain version` gives the new version and that each extra's modules import (`torch`, `sentence_transformers`, `numpy` for `[vectors]`), and stops the shared embed worker so the next one starts on the new code. A failed install or check is reported, exits 1 and prints the command that puts the previous version back; the worker is stopped then too, as one started mid-install would keep the broken code. It refuses while another `uv tool install` or `upgrade` of brain-core, or another `brain update --apply`, runs. Running `brain serve` processes are listed, not refused: they keep the old code until Claude Code or the desktop app restarts. A copy installed from git, a URL or a folder is left alone with the command that would move it to PyPI. Nothing installs by itself.
 
