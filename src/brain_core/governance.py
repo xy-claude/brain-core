@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from brain_core.agent import Agent
 
 PURGEABLE = ("fact", "pattern")
+_OWN = "kind IN ('fact', 'pattern')"  # the purged line's own index row, not a note's
 _MIN_CHARS = 12  # a shorter text would match inside unrelated rows
 _EVENT_CHARS = 200  # a brain_remember event keeps the first 200 characters of what was saved
 
@@ -47,7 +48,10 @@ def purge(agent: Agent, rid: str, apply: bool = False) -> dict[str, Any]:
     if vault is None or vault.index is None:
         raise ValueError("brain purge needs stores.vault in brain.yaml")
     row = agent.db.fetchone(
-        "SELECT record FROM records_fts WHERE rid = ? AND store = 'vault'", (rid,)
+        # a session note that repeats a fact word for word has its id: the fact comes first
+        "SELECT record FROM records_fts WHERE rid = ? AND store = 'vault' "
+        "ORDER BY kind NOT IN ('fact', 'pattern')",
+        (rid,),
     )
     if row is None:
         raise ValueError(f"{rid[:16]} is not a vault record")
@@ -157,7 +161,7 @@ def _count(
     meta = vault.root / META
     return {
         "own_line": len([x for x in vault._records(kind, text, "", date.today()) if x.id == rid]),
-        "index_rows": n("SELECT count(*) FROM records_fts WHERE rid = ?", rid),
+        "index_rows": n(f"SELECT count(*) FROM records_fts WHERE rid = ? AND {_OWN}", rid),
         "vectors": n("SELECT count(*) FROM record_vectors WHERE record_id = ?", rid),
         "sqlite_copies": sum(
             normalize(str(row[1])) == normalize(needle)
@@ -178,7 +182,9 @@ def _quoting(agent: Agent, vault: VaultStore, rid: str, needle: str) -> list[str
     """Other records whose text holds the purged one: named, not touched (a banner quotes the
     old value it replaced; a session note can repeat a fact)."""
     out = []
-    for row in agent.db.fetchall("SELECT rid, record FROM records_fts WHERE rid <> ?", (rid,)):
+    for row in agent.db.fetchall(
+        f"SELECT rid, record FROM records_fts WHERE rid <> ? OR NOT ({_OWN})", (rid,)
+    ):
         other = stored(row["record"])
         if needle in other.text or needle[:120] in other.text:
             out.append(f"{other.path}:{other.line} ({other.kind} {row['rid'][:16]})")
@@ -197,7 +203,7 @@ def _sweep(db_path: Path, needle: str, rid: str, brain: bool) -> None:
         conn.execute("BEGIN IMMEDIATE")
         try:
             if brain:
-                conn.execute("DELETE FROM records_fts WHERE rid = ?", (rid,))
+                conn.execute(f"DELETE FROM records_fts WHERE rid = ? AND {_OWN}", (rid,))
                 conn.execute("DELETE FROM record_vectors WHERE record_id = ?", (rid,))
                 for fid, content in conn.execute("SELECT id, content FROM facts").fetchall():
                     if normalize(str(content)) == normalize(needle):

@@ -5,6 +5,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 ## [Unreleased]
 
 ### Fixed
+- **`brain_remember` returns the id the record is kept under.** A decision, correction or episode is kept under its title and a titled pattern under its whole bullet, so the id hashed from the bare text named no record: passed to `supersedes`, `brain retire` or `brain purge`, it found nothing.
+- **`brain purge` of a fact leaves a session note that repeats it word for word.** The two share an id; purge could refuse ("a note is not purged") or delete the note's index row while its file kept the text. It now reads and removes only the fact or pattern row, and names the note among the records that quote the text.
+- **A line break in a decision, correction or episode field stays inside its entry.** The field was cut at the break, and a line after it that began like an entry heading (`## 2026-01-01 ...`) was read as an entry of its own. Each field is written on one line.
 - `brain init` names the files it kept with `/` on Windows too, as the rest of its output does (`.claude\settings.json` became `.claude/settings.json`).
 
 ## [0.22.4] - 2026-12-06

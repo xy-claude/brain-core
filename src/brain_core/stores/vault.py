@@ -623,6 +623,11 @@ class VaultStore:
             )
         # _parse keys these by heading: one line, never empty (a title of spaces is no title)
         title = " ".join(extra.get("title", "").split()) or " ".join(text[:60].split())
+        if kind in ("decision", "episode", "correction"):
+            # each field on one line: a line break ended it early, and a heading after it was
+            # read as an entry of its own (raw, below, keeps a page's lines)
+            text = " ".join(text.split())
+            extra = {k: " ".join(str(v).split()) for k, v in extra.items()}
         if kind == "decision":
             body = (
                 f"**Decision:** {text}\n**Reason:** {extra.get('reason', '')}\n"
@@ -636,7 +641,7 @@ class VaultStore:
             fields = [("Objective", text), ("Outcome", extra.get("outcome", "unknown"))]
             fields += [("Judged by", extra.get("judged_by", "agent"))]
             fields += [
-                (label, " ".join(str(extra[k]).split()))
+                (label, extra[k])
                 for k, label in (
                     ("actions", "Actions"),
                     ("errors", "Errors"),

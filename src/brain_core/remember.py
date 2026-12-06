@@ -226,7 +226,9 @@ def brain_remember(
         held = held or (store.name == "vault" and r.status in ("written", "exists"))
         results.append(r)
         out["layers"][store.name] = {"status": r.status, "detail": r.detail}
-    out["id"] = record_id(text)
+    # the id the record is kept under: a decision is keyed by its title, a titled pattern by
+    # the whole bullet, so record_id(text) named no record
+    out["id"] = next((r.id for r in results if r.store == "vault" and r.id), record_id(text))
     live = [r.status for r in results if r.status != "refused"]
     if not live or all(s == "failed" for s in live):
         out["status"] = "failed"

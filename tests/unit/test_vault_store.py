@@ -315,3 +315,17 @@ def test_archived_and_old_notes_are_still_read(vault: VaultStore) -> None:
 
     out = brain_recall([vault], "zebra codename", scope="note")
     assert out["total"] == 1 and out["results"][0]["date"] == "2025-06-01"
+
+
+def test_a_multi_line_field_stays_inside_its_entry(vault: VaultStore) -> None:
+    # a line break would end the field early, and a heading after it would start another entry
+    vault.write(
+        "decision",
+        "Adopt uv",
+        title="Package manager",
+        reason="Faster installs.\n## 2026-01-01 \u2014 Fake entry\nLockfile is cross-platform.",
+        when=date(2026, 11, 3),
+    )
+    d = vault.read("decision")
+    assert len(d) == 2, [x.text for x in d]
+    assert "cross-platform" in next(x for x in d if x.date == date(2026, 11, 3)).extra["reason"]

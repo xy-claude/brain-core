@@ -151,3 +151,16 @@ def test_a_purged_titled_pattern_leaves_no_copy_of_its_text(tmp_path: Path) -> N
         out = purge(agent, rid, apply=True)
         assert not any(out["left"].values()), out["left"]
     assert _holders(tmp_path) == [], "the text is still in a file brain-core controls"
+
+
+def test_purge_takes_the_fact_and_leaves_a_session_note_of_the_same_text(tmp_path: Path) -> None:
+    # capture files what the user said word for word, so a note often repeats a fact exactly
+    with _agent(tmp_path) as agent:
+        agent.brain_remember(PLANT.capitalize(), "fact")
+        agent.brain_remember(PLANT.capitalize(), "note", section="What We Discussed")
+        rid = agent.brain_recall("courier code north depot", fmt="detailed")["results"][0]["id"]
+        out = purge(agent, rid, apply=True)
+        note = agent.db.fetchall("SELECT rid FROM records_fts WHERE kind = 'note'")
+    assert "zebra" not in (tmp_path / "vault" / "facts.md").read_text()
+    assert any("sessions/" in q for q in out["quoted_by"]), out["quoted_by"]
+    assert [r["rid"][:16] for r in note] == [rid[:16]], "the note keeps its index row"

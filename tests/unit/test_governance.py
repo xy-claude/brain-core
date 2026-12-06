@@ -104,3 +104,13 @@ def test_retire_refuses_an_id_it_cannot_place(tmp_path: Path) -> None:
     assert bad.exit_code == 1 and "8 hex" in bad.output
     none = runner.invoke(app, ["retire", "0123456789ab", "--path", str(tmp_path)])
     assert none.exit_code == 1 and "0 records" in none.output
+
+
+def test_the_id_a_save_returns_is_the_one_retire_takes(tmp_path: Path) -> None:
+    # a decision is kept under its title: an id hashed from the bare text found no record
+    with _agent(tmp_path) as agent:
+        out = agent.brain_remember(
+            "Adopt uv for every Python project", "decision", title="Package manager"
+        )
+    done = runner.invoke(app, ["retire", out["id"][:12], "--path", str(tmp_path)])
+    assert done.exit_code == 0, done.output
