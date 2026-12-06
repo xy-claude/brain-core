@@ -163,8 +163,10 @@ def plan(
     prefix: Path,
     procs: list[tuple[int, int, str]] | None,
     me: int,
+    listed: str | None = None,
 ) -> Plan:
-    """What `brain update` would do on this machine, from what it read there. Never installs."""
+    """What `brain update` would do on this machine, from what it read there. Never installs.
+    ``listed`` is the newest version PyPI's simple index lists, None when it was not asked."""
     p = Plan(old=__version__)
 
     def refuse(why: str) -> Plan:
@@ -212,6 +214,13 @@ def plan(
     if update._key(latest) <= update._key(p.old):
         p.lines = [f"brain-core {p.old} is the newest on PyPI: nothing to install"]
         return p
+    if listed is not None and update._key(listed) < update._key(latest):
+        # uv installs from the index: it would answer "no version of brain-core-mcp==<latest>"
+        return refuse(
+            f"brain-core {latest} is on PyPI, but the package index uv installs from lists "
+            f"{listed} so far (PyPI's copies lag a release by some minutes): nothing was "
+            "installed; run `brain update` again in a few minutes"
+        )
     # a pin moves to the new version; no pin, or a range, stays as written
     pinned = r.main.get("specifier", "").startswith("==")
     p.new = latest
@@ -247,7 +256,9 @@ def plan(
 
 def plan_here() -> Plan:
     """``plan`` from this machine: uv, the process list and PyPI asked now."""
-    return plan(update.latest(), tool_dir(), Path(sys.prefix), processes(), os.getpid())
+    summary, listed = update.answers()
+    newest = update.newest(summary, listed)
+    return plan(newest, tool_dir(), Path(sys.prefix), processes(), os.getpid(), listed)
 
 
 def apply(p: Plan) -> tuple[list[str], bool]:

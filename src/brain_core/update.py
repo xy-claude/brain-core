@@ -41,7 +41,16 @@ def latest(timeout: float = 5.0) -> str | None:
     """The newest version on PyPI, or None when PyPI cannot be asked (offline, blocked, slow):
     the newer of the JSON API's answer and the simple index's, so a copy that lags a release
     minutes old does not hide it."""
-    found = [v for v in (_summary(timeout), _index(timeout)) if v and _key(v)]
+    return newest(*answers(timeout))
+
+
+def answers(timeout: float = 5.0) -> tuple[str | None, str | None]:
+    """The JSON API's newest version and the simple index's; None for one that cannot be asked."""
+    return _summary(timeout), _index(timeout)
+
+
+def newest(*versions: str | None) -> str | None:
+    found = [v for v in versions if v and _key(v)]
     return max(found, key=_key) if found else None
 
 

@@ -134,7 +134,7 @@ def test_dry_run_prints_the_command_quoted(tmp_path: Path, monkeypatch: pytest.M
     )
     fake = Fake({"tool dir": (0, f"{tools}\n", ""), PS: (0, ps, "")})
     monkeypatch.setattr(self_update, "run", fake)
-    monkeypatch.setattr(update, "latest", lambda timeout=5.0: NEWER)
+    monkeypatch.setattr(update, "answers", lambda timeout=5.0: (NEWER, NEWER))
     monkeypatch.setattr(sys, "prefix", str(env))
     r = CliRunner().invoke(app, ["update"])
     assert r.exit_code == 0, r.output
@@ -195,6 +195,27 @@ def test_refusals_change_nothing(tmp_path: Path) -> None:
     assert "not a `uv tool` install" in self_update.plan(NEWER, None, tmp_path, [], 10).refusal
 
 
+def test_a_release_the_index_does_not_list_yet_is_not_installed(tmp_path: Path) -> None:
+    # PyPI's index lags a release by up to 10 minutes; uv would answer "no version of ..."
+    tools, env = tool(tmp_path, PINNED)
+    early = self_update.plan(NEWER, tools, env, [], 10, listed=__version__)
+    assert early.command == [] and "run `brain update` again in a few minutes" in early.refusal
+    assert f"lists {__version__} so far" in early.refusal
+    assert self_update.plan(NEWER, tools, env, [], 10, listed=NEWER).command
+    assert self_update.plan(NEWER, tools, env, [], 10, listed=None).command  # index not asked
+
+
+def test_the_cli_plans_from_both_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tools, env = tool(tmp_path, PINNED)
+    monkeypatch.setattr(
+        self_update, "run", Fake({"tool dir": (0, f"{tools}\n", ""), PS: (0, "", "")})
+    )
+    monkeypatch.setattr(sys, "prefix", str(env))
+    monkeypatch.setattr(update, "answers", lambda timeout=5.0: (NEWER, __version__))
+    r = CliRunner().invoke(app, ["update", "--apply"])
+    assert r.exit_code == 1 and "again in a few minutes" in r.output
+
+
 def test_up_to_date_installs_nothing(tmp_path: Path) -> None:
     p = plan_for(tmp_path, latest=__version__)
     assert (p.refusal, p.command) == ("", [])
@@ -240,7 +261,7 @@ def test_import_check_failing_says_how_to_go_back(
         "-c import": (1, "", "Traceback ...\nModuleNotFoundError: No module named 'torch'\n"),
     })  # fmt: skip
     monkeypatch.setattr(self_update, "run", fake)
-    monkeypatch.setattr(update, "latest", lambda timeout=5.0: NEWER)
+    monkeypatch.setattr(update, "answers", lambda timeout=5.0: (NEWER, NEWER))
     monkeypatch.setattr(sys, "prefix", str(env))
     r = CliRunner().invoke(app, ["update", "--apply"])
     assert r.exit_code == 1

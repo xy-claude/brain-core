@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sys
+import urllib.error
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -31,8 +32,13 @@ def _locks_in_tmp(
 
 @pytest.fixture(autouse=True)
 def _no_pypi(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test asks PyPI; a test that wants an answer sets ``update.latest`` itself."""
-    monkeypatch.setattr("brain_core.update.latest", lambda timeout=5.0: None)
+    """No test asks PyPI: every request it would make fails as offline. A test that wants an
+    answer sets ``update.latest``, ``update.answers`` or ``update._get`` itself."""
+
+    def offline(url: str, timeout: float, accept: str = "") -> None:
+        raise urllib.error.URLError("no network in tests")
+
+    monkeypatch.setattr("brain_core.update._get", offline)
 
 
 @pytest.fixture(autouse=True)
