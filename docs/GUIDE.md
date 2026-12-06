@@ -31,7 +31,7 @@ brain-core is the opposite: local, five tools, markdown files you own, and an ev
 - **Sessions that start where the last one ended.** Each one opens with yesterday's brief, your decisions, the facts that changed and the corrections you gave.
 - **Five tools, not thirty.** One local MCP server the agent uses by itself.
 - **Files you can read.** Memory is markdown in a folder on your disk, indexed by SQLite and, optionally, by [Hindsight](https://github.com/vectorize-io/hindsight), a self-hosted vector memory.
-- **Nothing in someone's cloud.** Memory stays on your disk. What does go out: the LLM calls Hindsight makes to reason over memories (none without Hindsight, the default), one version check a day to PyPI, and the pages you ask it to distill.
+- **Nothing in someone's cloud.** Memory stays on your disk. What does go out: one version check a day to PyPI, the pages you ask it to distill, the LLM calls Hindsight makes to reason over memories (none without Hindsight, the default), and the text that the features using a model send to Anthropic: derive, dream, mental models and the model judge. [What leaves the machine](THREAT_MODEL.md#what-leaves-the-machine) lists each one and how to turn it off.
 - **Search you can check.** Every result names its file and date, a weak match is reported as weak, and recall is scored against labelled answers (the labels were written by a model and have not yet been checked by a person). The numbers, including the ones that are not flattering, are in [Does it work?](EVALS.md)
 
 It is for one person running one or more agents on their own computer. It is not a hosted service and not a team product.
