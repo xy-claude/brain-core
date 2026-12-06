@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.22.3] - 2026-12-06
+
 ### Changed
 - **The installers no longer install Hindsight unless asked.** A plain line gives an agent that searches by words and by the search keys saved with each memory, installed in about a minute; the recall numbers are measured that way. `--vectors` adds local search by meaning: brain-core with the `[vectors]` extra (torch), a `vectors:` line in a new agent's brain.yaml once those libraries import, and a first index that downloads the 1.3 GB embedding model. It is macOS and Linux only for now: `-Vectors` on Windows says so and changes nothing. `--hindsight` (`-Hindsight`) installs Hindsight as the plain line did before. `--provider`, `--api-key-env` and `--dashboard` (`-Provider`, `-ApiKeyEnv`) are its settings and imply it, unless `--lite` is given; `--lite` with `--hindsight` stops before any step. `--lite` still runs. An existing agent keeps the search it was made with: one made with Hindsight keeps it when the line runs again, and for one made without, `--hindsight` or `--vectors` prints what to add rather than rewriting its brain.yaml. For a brain-core installed without the extra, `--vectors` prints the uv command that adds it. A `--ref` reinstall keeps a `[vectors]` extra the install has. `brain init` run by hand still turns Hindsight on unless given `--lite`.
 
