@@ -185,3 +185,23 @@ def test_a_line_of_another_shape_is_skipped(db: Database, tmp_path: Path) -> Non
     assert index(db, tmp_path / "projects", agent_root) == {"files": 1, "added": 2}
     texts = [r["text"] for r in db.fetchall("SELECT text FROM transcripts ORDER BY rowid")]
     assert texts[0].startswith('→ {"a": ') and texts[1] == "Where do the release notes go?"
+
+
+def test_search_keeps_letters_of_any_script(db: Database, tmp_path: Path) -> None:
+    agent_root = tmp_path / "agent"
+    folder = project_dir(tmp_path / "projects", agent_root)
+    folder.mkdir(parents=True)
+    lines = [
+        _line("user", "Call José García about the lease", "u1"),
+        _line("user", "Write a test for the parser", "u2"),
+        _line("user", "Встреча перенесена на пятницу", "u3"),
+    ]
+    (folder / "abcd1234-5678.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    store = TranscriptStore(db, tmp_path / "projects", agent_root)
+    # "José García" was searched as "Jos" OR "Garc" OR "a": the line with "a" in it came back
+    assert [r.text for r in store.read("transcript", "José García")] == [
+        "[user] Call José García about the lease"
+    ]
+    assert [r.text for r in store.read("transcript", "пятницу")] == [
+        "[user] Встреча перенесена на пятницу"
+    ]

@@ -146,3 +146,14 @@ def test_offset_pages_through_the_ranked_list() -> None:
     assert past["results"] == [] and "past the last result" in past["note"]
     with pytest.raises(ValueError, match="offset"):
         brain_recall([vault()], "x", offset=-1, today=TODAY)
+
+
+def test_the_phrase_bonus_needs_the_question_as_whole_words() -> None:
+    v = MemoryStore()
+    v.name = "vault"
+    v.write("fact", "Ada REPORTS_TO Bob", when=TODAY)
+    v.write("fact", "The API listens on port 8080", when=TODAY)
+    out = brain_recall([v], "port", fmt="detailed", today=TODAY)
+    # all its words and the phrase: 0.75 * 1.5 / 1.5 + 0.25 * 1.0 (today)
+    got = [(r["text"], r["score"]) for r in out["results"]]
+    assert got == [("The API listens on port 8080", 1.0)], "port inside REPORTS_TO is no match"

@@ -70,6 +70,25 @@ def test_index_follows_the_files(tmp_path: Path, index: RecordIndex) -> None:
     assert v.read("decision", "tenant")[0].text == "Tenant isolation"
 
 
+def test_recall_syncs_the_vault_once_per_call(
+    tmp_path: Path, index: RecordIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v = vault(tmp_path, index)
+    calls: list[str] = []
+    sync = VaultStore._sync
+
+    def counted(self: VaultStore) -> None:
+        calls.append(self.name)
+        sync(self)
+
+    monkeypatch.setattr(VaultStore, "_sync", counted)
+    facts = v.root / "facts.md"
+    facts.write_text(facts.read_text().replace("helm chart", "terraform plan"))
+    out = brain_recall([v], "which cluster got deployed with terraform?", today=DAY)
+    assert calls == ["vault"], "one sync for every kind, not one per kind"
+    assert out["results"][0]["text"].endswith("terraform plan"), "a hand edit is still seen"
+
+
 def test_notes_folder_is_indexed_past_the_display_cap(tmp_path: Path, index: RecordIndex) -> None:
     d = tmp_path / "memory"
     d.mkdir()

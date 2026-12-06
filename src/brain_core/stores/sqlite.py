@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-import re
 import sqlite3
 from datetime import date
 
 from brain_core.memory import structured
 from brain_core.storage.db import Database
 from brain_core.stores.base import Kind, Record, WriteResult, record_id
+from brain_core.stores.index import match_query
 
 _KINDS: dict[Kind, str] = {"fact": "fact", "pattern": "pattern"}
-_WORD = re.compile(r"[A-Za-z0-9_]+")
 
 
 def fts_query(query: str) -> str:
     """Quote every word so FTS5 syntax characters (``-``, ``:``) cannot break the match."""
-    return " OR ".join(f'"{w}"' for w in _WORD.findall(query))
+    # the index's words: letters of any script, no stopwords (ASCII-only dropped "José" to "Jos")
+    return match_query(query)
 
 
 class SqliteStore:

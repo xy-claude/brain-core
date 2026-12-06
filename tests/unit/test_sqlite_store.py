@@ -10,7 +10,7 @@ from brain_core.stores.sqlite import fts_query
 def test_fts_query_quotes_syntax_characters() -> None:
     assert (
         fts_query("io.vectorize-hindsight: 127.0.0.1")
-        == '"io" OR "vectorize" OR "hindsight" OR "127" OR "0" OR "0" OR "1"'
+        == '"io" OR "vectorize" OR "hindsight" OR "127"'
     )
 
 

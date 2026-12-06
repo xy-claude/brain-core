@@ -34,7 +34,7 @@ from brain_core import judge as judging
 from brain_core.embed import EmbedUnavailable
 from brain_core.stores.base import Kind, Record, Store, full_text, holds, normalize
 from brain_core.stores.index import RecordIndex, days_asked
-from brain_core.stores.vault import redact
+from brain_core.stores.vault import VaultStore, redact
 from brain_core.stores.vectors import VectorIndex
 
 if TYPE_CHECKING:
@@ -223,6 +223,9 @@ def brain_recall(
         try:
             # a store that ranks every kind by query (the transcripts) is asked once, not per kind
             whole = bool(getattr(store, "whole", False))
+            vault = store if isinstance(store, VaultStore) and store.index else None
+            if vault is not None:
+                vault._sync()  # once for every kind below: each read used to sync again
             for kind in kinds[:1] if whole else kinds:
                 want = (offset + limit) * 2 if ranked else 10**6
                 if ranked and (vectors is not None or judge is not None or picked is not None):
@@ -233,7 +236,8 @@ def brain_recall(
                 # the vault answered: of the SQLite rows, only those no file ever held. They
                 # are picked out of every match: the copies of vault lines rank above them
                 sole = store in spare and "vault" not in report
-                recs = store.read(kind, query if ranked else None, 10**6 if sole else want)
+                args = (kind, query if ranked else None, 10**6 if sole else want)
+                recs = vault.read(*args, sync=False) if vault is not None else store.read(*args)
                 found[store.name] += [
                     (r, (1.0 - i / (len(recs) + 1)) * 0.6 if ranked else 0.0)
                     for i, r in enumerate(recs)
@@ -257,7 +261,7 @@ def brain_recall(
             # an index record is judged below, by rarity-weighted cover, not by raw overlap
             if r.score <= 0 and (count_transcripts or r.kind != "transcript"):
                 best = max(best, overlap)
-            phrase = 0.5 if q_norm and q_norm in full.lower() else 0.0
+            phrase = 0.5 if q_norm and holds(q_norm, full) else 0.0
             rel = r.score / top + phrase if r.score > 0 else max(overlap + phrase, place)
             if rel <= 0:
                 continue

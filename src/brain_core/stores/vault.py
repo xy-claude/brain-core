@@ -388,9 +388,12 @@ class VaultStore:
         if self.claims is not None:
             self.claims.refresh()  # record_meta.md and claim_reviews.md
 
-    def read(self, kind: Kind, query: str | None = None, limit: int = 50) -> list[Record]:
+    def read(
+        self, kind: Kind, query: str | None = None, limit: int = 50, *, sync: bool = True
+    ) -> list[Record]:
         if query and self.index:
-            self._sync()
+            if sync:  # recall syncs once for all its kinds and passes False
+                self._sync()
             return self.index.search(self.name, [kind], query, limit)
         paths = self._paths(kind)
         out: list[Record] = []
