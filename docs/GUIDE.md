@@ -2,7 +2,23 @@
 
 How brain-core works, the first session, what is in the agent folder, and how memory is kept. Installing is in [Install details](INSTALL.md); the measurements are in [Does it work?](EVALS.md).
 
-- [The problem](#the-problem), [What you get](#what-you-get), [How it works](#how-it-works), [First session](#first-session), [What is in the agent folder](#what-is-in-the-agent-folder), [The five tools](#the-five-tools), [Is it an MCP server or a tool?](#is-it-an-mcp-server-or-a-tool), [Is it RAG? Yes: keyword RAG, built for an agent's brain](#is-it-rag-yes-keyword-rag-built-for-an-agents-brain), [Mental models](#mental-models), [Derive](#derive), [Dream](#dream), [How memory is organised](#how-memory-is-organised), [Twelve traits, innate and grown](#twelve-traits-innate-and-grown), [Memory constellation](#memory-constellation), [Roadmap](#roadmap)
+- [What it does for you](#what-it-does-for-you), [The problem](#the-problem), [What you get](#what-you-get), [How it works](#how-it-works), [First session](#first-session), [What is in the agent folder](#what-is-in-the-agent-folder), [The five tools](#the-five-tools), [Is it an MCP server or a tool?](#is-it-an-mcp-server-or-a-tool), [Is it RAG? Yes: keyword RAG, built for an agent's brain](#is-it-rag-yes-keyword-rag-built-for-an-agents-brain), [Mental models](#mental-models), [Derive](#derive), [Dream](#dream), [How memory is organised](#how-memory-is-organised), [Twelve traits, innate and grown](#twelve-traits-innate-and-grown), [Memory constellation](#memory-constellation), [Roadmap](#roadmap)
+
+## What it does for you
+
+brain-core gives your Claude Code agent a memory it owns. What you tell it is kept as Markdown files on your computer, one memory per project, and found again by its words, and by its meaning when search by meaning is installed. It plugs into Claude Code through MCP (the standard way to give Claude Code new tools) with five tools: a session start and end, remember, recall, distill a source, and a health check.
+
+- **Remembers across sessions.** Each session starts with a short brief: recent decisions, facts that changed, corrections you gave.
+- **Finds things by words and by meaning.** Every answer names the file and date it came from, and a weak match is reported as weak instead of passed off as an answer.
+- **Keeps the old value when a fact changes.** The new value comes first, and the old line stays in the file.
+- **Captures what you said.** Hooks save the session as it goes, and a failed command brings back what earlier sessions did about it.
+- **One memory per project.** Each project has a `brain/` folder you can open, read and edit like any other notes.
+- **Backs itself up.** A daily job writes the next brief and backs up the memory's history.
+- **Shows you its memory** as a page of stars: [Memory constellation](#memory-constellation).
+- **Tells you when it is out of date,** and `brain update` updates it.
+- **Suggests what to remember (opt-in).** `brain derive` reads your past sessions and stages the facts, decisions and corrections worth keeping, each with the words you said; nothing is saved until you confirm. [More](#derive)
+- **Tidies itself (opt-in).** `brain dream` proposes retiring lines a newer one replaced, merging lines that say the same thing, and the patterns several lines show; you confirm each. [More](#dream)
+- **Short briefings and sources.** Optional mental models summarise what matters, each line citing its record; distill files a web page, PDF or video for the agent to learn from.
 
 ## The problem
 
