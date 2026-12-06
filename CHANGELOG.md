@@ -4,6 +4,13 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-07
+
+### Fixed
+- **Recall refreshes the vault index once per search, not once per kind of memory.** It read the vault once for each of 11 kinds, and every read first scanned the folders, took the journal lock and refreshed entities and claims. On a snapshot of a real memory (7,180 indexed records), keyword-only, the median search went from 118 to 89 ms and the 95th percentile from 178 to 150 ms, and the 143 labelled questions found the same answers.
+- **Transcript and SQLite search keep letters of any script.** Their query split words on ASCII letters only, the pattern 0.18.3 fixed in the record index: "José García" searched for "Jos", "Garc" and "a", so a line holding only the word "a" came back, and a question in Cyrillic searched for nothing. They now build the query as the record index does, stopwords dropped. Terms of one character are dropped too, so "127.0.0.1" searches for "127", and `invalid_grant` matches "invalid" or "grant".
+- **The phrase bonus needs the question as whole words.** A record got +0.5 when the question appeared anywhere in its text, so "port" lifted relations named REPORTS_TO, SUPPORTS or IMPORTS above real facts about a port.
+
 ## [0.23.0] - 2026-12-07
 
 ### Removed
