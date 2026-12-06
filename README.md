@@ -1,6 +1,6 @@
 [![CI](https://github.com/xy-claude/brain-core/actions/workflows/test.yml/badge.svg)](https://github.com/xy-claude/brain-core/actions/workflows/test.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/xy-claude/brain-core/blob/main/LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://github.com/xy-claude/brain-core/blob/main/pyproject.toml)
 [![Glama score](https://glama.ai/mcp/servers/xy-claude/brain-core/badges/score.svg)](https://glama.ai/mcp/servers/xy-claude/brain-core)
 <!-- mcp-name: io.github.xy-claude/brain-core -->
 
@@ -40,7 +40,7 @@ The first session starts with an empty memory. Tell the agent about your work: t
 uv tool install 'brain-core-mcp[vectors]==0.21.0' --python 3.12 --upgrade-package brain-core-mcp
 ```
 
-Every flag, Linux and Windows details, the desktop app and common problems: [Install details](docs/INSTALL.md).
+Every flag, Linux and Windows details, the desktop app and common problems: [Install details](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md).
 
 ## What it is
 
@@ -61,8 +61,8 @@ What it does for you:
 - **Backs itself up.** A daily job writes the next brief and backs up the memory's history.
 - **Shows you its memory** as a page of stars, below.
 - **Tells you when it is out of date,** and `brain update` updates it.
-- **Suggests what to remember (opt-in).** `brain derive` reads your past sessions and stages the facts, decisions and corrections worth keeping, each with the words you said; nothing is saved until you confirm. [More](docs/GUIDE.md#derive)
-- **Tidies itself (opt-in).** `brain dream` proposes retiring lines a newer one replaced, merging lines that say the same thing, and the patterns several lines show; you confirm each. [More](docs/GUIDE.md#dream)
+- **Suggests what to remember (opt-in).** `brain derive` reads your past sessions and stages the facts, decisions and corrections worth keeping, each with the words you said; nothing is saved until you confirm. [More](https://github.com/xy-claude/brain-core/blob/main/docs/GUIDE.md#derive)
+- **Tidies itself (opt-in).** `brain dream` proposes retiring lines a newer one replaced, merging lines that say the same thing, and the patterns several lines show; you confirm each. [More](https://github.com/xy-claude/brain-core/blob/main/docs/GUIDE.md#dream)
 - **Short briefings and sources.** Optional mental models summarise what matters, each line citing its record; distill files a web page, PDF or video for the agent to learn from.
 
 ## See your memory
@@ -77,9 +77,9 @@ draws every memory of the project as a star in `brain/memory-graph.html`: decisi
 
 ## More
 
-- [Install details](docs/INSTALL.md): every step and flag, Linux, Windows, the desktop app, updating, moving, common problems
-- [Guide](docs/GUIDE.md): how it works, the first session, the agent folder, the five tools, how memory is organised, mental models, traits, the memory page
-- [Does it work?](docs/EVALS.md): recall measured against labelled answers, with the misses
-- [Architecture](docs/ARCHITECTURE.md), [comparison with other memory tools](docs/COMPARISON.md), [threat model](docs/THREAT_MODEL.md)
-- [Contributing](CONTRIBUTING.md)
-- License: [MIT](LICENSE)
+- [Install details](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md): every step and flag, Linux, Windows, the desktop app, updating, moving, common problems
+- [Guide](https://github.com/xy-claude/brain-core/blob/main/docs/GUIDE.md): how it works, the first session, the agent folder, the five tools, how memory is organised, mental models, traits, the memory page
+- [Does it work?](https://github.com/xy-claude/brain-core/blob/main/docs/EVALS.md): recall measured against labelled answers, with the misses
+- [Architecture](https://github.com/xy-claude/brain-core/blob/main/docs/ARCHITECTURE.md), [comparison with other memory tools](https://github.com/xy-claude/brain-core/blob/main/docs/COMPARISON.md), [threat model](https://github.com/xy-claude/brain-core/blob/main/docs/THREAT_MODEL.md)
+- [Contributing](https://github.com/xy-claude/brain-core/blob/main/CONTRIBUTING.md)
+- License: [MIT](https://github.com/xy-claude/brain-core/blob/main/LICENSE)
