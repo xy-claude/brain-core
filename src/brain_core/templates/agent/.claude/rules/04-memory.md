@@ -18,7 +18,8 @@ One MCP, five tools. The vault (`brain/vault`, markdown) is the source of truth;
 3. `inbox` > 0 → "$user, N items staged. Say 'commit inbox', 'review inbox', or 'skip inbox'."
 4. Pending decisions in executive state → "$user, N decision(s) need your input: …"
 5. `peers` → cross-agent sync: every other agent's `last_standalone_session.md` (`session.peers` globs), newest first. A peer marked idle has not closed a session in 7 days: say so when it owns an active mission.
-6. Mode: $user gave a task → execute. Open loops → review. Proposals → initiative. "What's next?" → executive.
+6. `update` → tell $user in one line, with its command. Run it only when $user says so.
+7. Mode: $user gave a task → execute. Open loops → review. Proposals → initiative. "What's next?" → executive.
 
 ## Continuous memory (HSAM: total recall, date-indexed, nothing filtered)
 

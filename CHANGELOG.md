@@ -11,6 +11,20 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 ### Fixed
 - **A transcript line that is valid JSON but not an object** (`[1, 2]`, `"text"`, `42`, `null`), a line whose `message` is not an object, and JSON nested deeper than the parser goes no longer stop indexing, capture or derive: each is skipped like a line that is not JSON.
 
+## [0.21.0] - 2026-12-06
+
+### Added
+- **`brain update [--apply]`** moves the `uv tool` install of brain-core to the newest release on PyPI, the way it was installed. It reads uv's receipt (`uv-receipt.toml` in `uv tool dir`) and keeps the extras (`[vectors]`), what was installed with it (`--with`) and the Python; a pinned version moves to the new one, and no pin or a range stays as written. Without `--apply` it prints the `uv tool install … --upgrade-package brain-core-mcp` command and changes nothing, as `brain move` does. With it, it runs that command (never `--force`, which once dropped `[vectors]` and left every recall on keywords), then checks that `brain version` gives the new version and that each extra's modules import (`torch`, `sentence_transformers`, `numpy` for `[vectors]`), and stops the shared embed worker so the next one starts on the new code. A failed install or check is reported, exits 1 and prints the command that puts the previous version back; the worker is stopped then too, as one started mid-install would keep the broken code. It refuses while another `uv tool install` or `upgrade` of brain-core, or another `brain update --apply`, runs. Running `brain serve` processes are listed, not refused: they keep the old code until Claude Code or the desktop app restarts. A copy installed from git, a URL or a folder is left alone with the command that would move it to PyPI. Nothing installs by itself.
+
+### Changed
+- **The update notice points at `brain update`:** it ends "Update: `brain update` shows the command, `brain update --apply` runs it." It said `uv tool upgrade --no-cache brain-core-mcp`, which does nothing for an install pinned to a version. A `brain` without the new command updates with the line in the README's Updating section.
+- **`brain_session('start')` carries the notice** as `update`, read from `data/update.json` as `brain_status` does (no network). It reached a session only through the daily brief, which a project with `cron.brief: false` does not write.
+- **Template:** the session-start steps in `.claude/rules/04-memory.md` gain one line, +90 bytes, about 23 tokens (bytes / 4) in every session. An existing agent copies it into its own list, before the Mode step:
+  ```
+  6. `update` → tell $user in one line, with its command. Run it only when $user says so.
+  ```
+  The `update` key itself adds about 34 tokens to the start reply, and only while a newer version exists.
+
 ## [0.20.1] - 2026-12-06
 
 ### Changed

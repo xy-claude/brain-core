@@ -1446,6 +1446,34 @@ def move_cmd(
     typer.echo("\n".join(lines))
 
 
+@app.command("update")
+def update_cmd(
+    apply: Annotated[
+        bool, typer.Option("--apply", help="Install. Without it, only print what would run.")
+    ] = False,
+) -> None:
+    """Move brain-core to the newest release on PyPI, installed the way it was: its extras, what
+    was installed with it, its Python, and a pin moved to the new version; never --force. Prints
+    the uv command; --apply runs it, checks the new version and the extras' imports, and stops
+    the embed worker. Refused while another install of brain-core runs."""
+    from brain_core import self_update
+
+    plan = self_update.plan_here()
+    if plan.refusal:
+        typer.echo(f"refused: {plan.refusal}", err=True)
+        raise typer.Exit(code=1)
+    typer.echo("\n".join(plan.lines))
+    if not plan.command:
+        return
+    if not apply:
+        typer.echo("dry run: nothing installed. Run `brain update --apply` to install.")
+        return
+    lines, ok = self_update.apply(plan)
+    typer.echo("\n".join(lines), err=not ok)
+    if not ok:
+        raise typer.Exit(code=1)
+
+
 @app.command("serve")
 def serve_cmd(
     path: Annotated[

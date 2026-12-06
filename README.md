@@ -188,7 +188,7 @@ Both. One Python package, three ways in:
 | Piece | What it is | Who uses it |
 |---|---|---|
 | `brain serve` | an MCP server that Claude Code starts from the agent's `.mcp.json` and that exposes five tools | the agent, every session, without you touching it |
-| `brain` command | a CLI: `brain init`, `brain adopt`, `brain move`, `brain doctor` (`--usage` for latency, reply size and misses against repairs), `brain version`, `brain index`, `brain models`, `brain graph`, `brain hindsight install`, `brain cron install`, `brain desktop`, `brain daily`, `brain weekly`, `brain retire` (a record out of plain recall, reversibly), `brain purge` (a fact's text gone for good, backed up first); and `brain brief`, `brain capture`, `brain recall`, which the hooks call (`brain lessons` is an optional fourth) | you, once at setup, then cron and the hooks |
+| `brain` command | a CLI: `brain init`, `brain adopt`, `brain move`, `brain update`, `brain doctor` (`--usage` for latency, reply size and misses against repairs), `brain version`, `brain index`, `brain models`, `brain graph`, `brain hindsight install`, `brain cron install`, `brain desktop`, `brain daily`, `brain weekly`, `brain retire` (a record out of plain recall, reversibly), `brain purge` (a fact's text gone for good, backed up first); and `brain brief`, `brain capture`, `brain recall`, which the hooks call (`brain lessons` is an optional fourth) | you, once at setup, then cron and the hooks |
 | `brain_core.Agent` | the Python library both of the above sit on | the eval runner, the demo script, your own scripts |
 
 ## Install details
@@ -297,7 +297,7 @@ Every step says what it is doing while it does it: downloads count their megabyt
 |---|---|---|
 | 1 | checks for Git for Windows; installs it with winget when missing | Claude Code runs its hooks in Git Bash. No winget, or a declined install, is reported and the install goes on |
 | 2 | downloads `uv` from its GitHub release and unpacks it to `~\.local\bin` | about 15 MB |
-| 3 | installs the `brain` command on Python 3.12 with `uv tool` | uv fetches Python itself. Running the line again upgrades `brain` |
+| 3 | installs the `brain` command on Python 3.12 with `uv tool` | uv fetches Python itself. Running the line again upgrades `brain`, unless you pinned a version yourself: then `brain update` |
 | 4 | runs `brain init` and writes the agent folder (`~\Agents\Atlas`) | an existing `brain.yaml` is never overwritten |
 | 5 | installs and starts Hindsight; skipped with `-Lite` | about 2 GB; runs hidden and starts again at every logon from your own registry Run key |
 | + | with `-Desktop`: adds brain-core to the Claude desktop app's settings | all three places the app may read, including Microsoft Store builds |
@@ -316,7 +316,7 @@ The last lines are the verdict, one of two:
   Claude Code       installed
 ```
 
-or `== Install NOT complete: N step(s) did not work`, followed by each step that failed, why, and the command to run it again. Running the whole line again is always safe: what is in place is kept, and `brain` is upgraded.
+or `== Install NOT complete: N step(s) did not work`, followed by each step that failed, why, and the command to run it again. Running the whole line again is always safe: what is in place is kept, and `brain` is upgraded, unless you pinned a version yourself (then `brain update`).
 
 Add `-Lite` to skip Hindsight: vault plus SQLite full-text search. The recall numbers below are measured without Hindsight on the recall path. The provider is chosen as on macOS (`-Provider`, `-ApiKeyEnv`). An agent made lite stays lite when the line is run again; it upgrades with `brain hindsight install`, then uncomment the `hindsight:` block in `brain.yaml`. Other options: `-Dir`, `-ProfileDir`, `-Ref`. Open a new terminal afterwards so `brain` is on PATH.
 
@@ -351,13 +351,21 @@ brain doctor ~/Agents/Atlas
 
 ### Updating
 
-Nothing updates by itself: the copy you installed stays as it is until you change it. brain-core tells you when there is something newer. `brain daily` asks PyPI once a day, and when a newer version exists the daily brief and `brain doctor` say so in one line:
+Nothing updates by itself: the copy you installed stays as it is until you change it. brain-core tells you when there is something newer. `brain daily` asks PyPI once a day, and when a newer version exists the daily brief, `brain doctor`, `brain_status` and `brain_session('start')` say so in one line; the agent template's session-start rule has Claude pass it on to you:
 
 ```
-update     brain-core 0.4.25 is available (this is 0.4.23). Update: `uv tool upgrade --no-cache brain-core-mcp`, then restart Claude.
+update     brain-core 0.4.25 is available (this is 0.4.23). Update: `brain update` shows the command, `brain update --apply` runs it.
 ```
 
-Run that command, or paste the install line again; both keep your agent folder as it is. Restart Claude Code or the Claude desktop app afterwards, since a running one keeps the copy it started with. The daily request sends nothing about you or your memory; it only reads the version number. To stop it, set `update_check: false` under `cron:` in `brain.yaml`.
+`brain update` asks PyPI for the newest release and prints the `uv` command that installs it the way yours was installed: the same extras (`[vectors]`), anything installed with it, the same Python, and a version you pinned moved to the new one. `--apply` runs it, then checks that `brain version` gives the new version and that each extra's modules import (torch for `[vectors]`), and stops the embed worker so the next one starts on the new code. When any of that fails it says so, exits 1 and prints the one command that puts the previous version back. It refuses while another install of brain-core runs, and it changes nothing for a copy installed from git or a folder: it says how to move that one. Restart Claude Code and the Claude desktop app afterwards: every open session runs its own `brain serve`, which keeps the copy it started with (`brain update` lists them). Your agent folder is not touched.
+
+A `brain` too old to have `brain update` takes this line instead (`uv tool list --show-extras --show-python` shows your extras and Python; leave out `[vectors]` if you have none):
+
+```
+uv tool install 'brain-core-mcp[vectors]==0.4.25' --python 3.12 --upgrade-package brain-core-mcp
+```
+
+Never add `--force`: it installs the package without the extras it had, and recall falls back to keywords. `uv tool upgrade` leaves a pinned version where it is. The daily request sends nothing about you or your memory; it only reads the version number. To stop it, set `update_check: false` under `cron:` in `brain.yaml`.
 
 An update replaces the program, not the files in your agent folder. When a release changes a rule, a hook or a setting in the template, the changelog says what to copy.
 

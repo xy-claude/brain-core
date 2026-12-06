@@ -85,3 +85,19 @@ def test_latest_survives_an_unreachable_pypi(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.undo()  # the real function, not the conftest stand-in
     monkeypatch.setattr(update, "PYPI", "http://127.0.0.1:1/nothing")
     assert update.latest(timeout=1) is None
+
+
+def test_session_start_carries_the_notice_and_the_rule_passes_it_on(tmp_path: Path) -> None:
+    from importlib.resources import files
+
+    from brain_core.session import session_start
+
+    with agent_at(tmp_path) as agent:
+        assert "update" not in session_start(agent)
+        (agent.data_dir / update.FILE).write_text(json.dumps({"latest": NEWER}))
+        said = session_start(agent)[
+            "update"
+        ]  # a brain with cron.brief: false has no brief to say it
+    assert NEWER in said and "`brain update --apply` runs it" in said
+    rule = files("brain_core").joinpath("templates/agent/.claude/rules/04-memory.md").read_text()
+    assert "`update` → tell $user in one line, with its command." in rule
