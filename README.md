@@ -47,8 +47,8 @@ Every flag, Linux and Windows details, the desktop app and common problems: [Ins
 brain-core gives your Claude Code agent a memory it owns. What you tell it is kept as Markdown files on your computer, one memory per project, and found again by its words, and by its meaning when search by meaning is installed. It plugs into Claude Code through MCP (the standard way to give Claude Code new tools) with five tools: a session start and end, remember, recall, distill a source, and a health check.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/system-dark.svg">
-  <img src="docs/img/system-light.svg" alt="How brain-core works. Claude Code, the agent, talks to brain serve over MCP: five tools for session, recall, remember, distill and status. brain serve writes to the vault, Markdown files that are the source of truth. The vault syncs to journal.db, the history, which is backed up daily, and to brain.db, the search index with vectors, claims, events and metrics. Read-only stores (notes, archive, transcripts) are indexed too. Hooks give Claude Code its context at the start, capture what was said and recall past fixes when a command fails. A scheduler runs brain daily and weekly for the brief, backups and mental models. An optional model judge reads the top 50 results, and an optional embed worker adds vectors from a local model." width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/system-dark.svg">
+  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/system-light.svg" alt="How brain-core works. Claude Code, the agent, talks to brain serve over MCP: five tools for session, recall, remember, distill and status. brain serve writes to the vault, Markdown files that are the source of truth. The vault syncs to journal.db, the history, which is backed up daily, and to brain.db, the search index with vectors, claims, events and metrics. Read-only stores (notes, archive, transcripts) are indexed too. Hooks give Claude Code its context at the start, capture what was said and recall past fixes when a command fails. A scheduler runs brain daily and weekly for the brief, backups and mental models. An optional model judge reads the top 50 results, and an optional embed worker adds vectors from a local model." width="900">
 </picture>
 
 What it does for you:
@@ -65,7 +65,7 @@ What it does for you:
 
 ## See your memory
 
-<img src="docs/img/memory-page.gif" alt="The memory page of a demo project: a dark field of stars, one per memory, with the sidebar listing them in sections (Experiences, Facts, Lessons). The Facts section folds and unfolds, the motion is paused, and hovering a star lights up its links and shows the memory, its kind and its date." width="960">
+<img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/memory-page.gif" alt="The memory page of a demo project: a dark field of stars, one per memory, with the sidebar listing them in sections (Experiences, Facts, Lessons). The Facts section folds and unfolds, the motion is paused, and hovering a star lights up its links and shows the memory, its kind and its date." width="960">
 
 ```bash
 brain graph view --open
