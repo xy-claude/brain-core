@@ -134,6 +134,9 @@ def _when(r: Record) -> date:
     return date.min if r.undated else r.date
 
 
+_KEYWORD_DEPTH = 40  # per kind; 150 (the vector net's depth) made keyword recall 47% slower
+
+
 def brain_recall(
     stores: Sequence[Store],
     query: str,
@@ -227,7 +230,9 @@ def brain_recall(
             if vault is not None:
                 vault._sync()  # once for every kind below: each read used to sync again
             for kind in kinds[:1] if whole else kinds:
-                want = (offset + limit) * 2 if ranked else 10**6
+                # one depth for every page within the first _KEYWORD_DEPTH: a depth that grows with
+                # the page cut each page from another list, so pages repeated and skipped records
+                want = max(_KEYWORD_DEPTH, offset + limit) if ranked else 10**6
                 if ranked and (vectors is not None or judge is not None or picked is not None):
                     # the keyword net puts forward as many as the vector net, on every page:
                     # a depth that grows with the page cuts each page from another list, and

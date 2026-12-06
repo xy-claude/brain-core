@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date
+import random
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -124,6 +125,31 @@ def test_recall_ranks_indexed_records_by_bm25(tmp_path: Path, index: RecordIndex
     assert out["results"][0]["text"].startswith("The staging cluster was deployed")
     assert out["stores"]["vault"] > 1 and "miss" not in out
     assert brain_recall([v], "tenants", scope="decision", today=DAY)["total"] == 1
+
+
+def test_keyword_pages_are_cut_from_one_ranked_list(tmp_path: Path, index: RecordIndex) -> None:
+    rnd = random.Random(3)
+    words = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "mu"]
+    (tmp_path / "vault").mkdir()
+    (tmp_path / "vault" / "facts.md").write_text(
+        "# Facts\n\n## system\n"
+        + "".join(
+            f"- Deploy note {i:02d} went out after review "
+            f"{' '.join(rnd.sample(words, rnd.randint(1, 10)))} "
+            f"({DAY - timedelta(days=rnd.randint(0, 600))})\n"
+            for i in range(40)
+        )
+    )
+    v = VaultStore(tmp_path / "vault", owner="atlas", index=index)
+
+    def ids(limit: int, offset: int = 0) -> list[str]:
+        out = brain_recall(
+            [v], "deploy note review", limit=limit, offset=offset, fmt="detailed", today=DAY
+        )
+        return [r["id"] for r in out["results"]]
+
+    pages = ids(3) + ids(3, offset=3)  # no judge, no vectors: the plain install's path
+    assert len(set(pages)) == 6 and pages == ids(40)[:6], "none twice, none skipped"
 
 
 def test_search_keys_find_a_record_its_own_words_do_not(tmp_path: Path, index: RecordIndex) -> None:
