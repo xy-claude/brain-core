@@ -14,7 +14,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib.resources import files
 from itertools import pairwise
 from pathlib import Path
@@ -43,6 +43,17 @@ TERMS = {
 
 _GROUPS = {"decision": "Decisions", "correction": "Corrections", "episode": "Episodes"}
 RETIRED = "Retired"  # a group the page starts with hidden
+# the sidebar's sections, each holding its own topics: what happened (episodic memory), what is
+# true (semantic), how to work (procedural), then the entities relations name
+SECTIONS = {
+    "decision": "Experiences",
+    "episode": "Experiences",
+    "fact": "Facts",
+    "correction": "Lessons",
+    "pattern": "Lessons",
+    "entity": "Entities",
+}
+_ORDER = ("Experiences", "Facts", "Lessons", "Entities", RETIRED)
 # relations.md lines whose every claim a person rejected, as recall reads them
 _REJECTED = (
     "SELECT ce.record_id FROM claim_evidence ce JOIN claims c ON c.id = ce.claim_id "
@@ -177,7 +188,38 @@ def build_memory_graph(
         for e in entities
         if f"ent:{e}" in linked
     ]
-    return MemoryGraph(nodes, [MemoryLink(a, b, t) for a, b, t in sorted(links)], notes)
+    return MemoryGraph(
+        _merge_topics(nodes), [MemoryLink(a, b, t) for a, b, t in sorted(links)], notes
+    )
+
+
+def section_of(node: MemoryNode) -> str:
+    """The sidebar section a star is listed under: Retired first, else by its kind."""
+    return RETIRED if node.group == RETIRED else SECTIONS[node.kind]
+
+
+def _merge_topics(nodes: list[MemoryNode]) -> list[MemoryNode]:
+    """Topics of one section whose names differ only by case or a trailing "s" or "es" become
+    one ("System" and "system", "business" and "Businesses"), under the spelling most of its
+    stars carry, the first written on a tie. A topic with no such twin keeps its name."""
+    root: dict[tuple[str, str], str] = {}  # (section, lowercase name) -> the name it joins
+    # shortest first, so "business" is there when "businesses" looks for it
+    for sec, low in sorted(
+        {(section_of(n), n.group.lower()) for n in nodes}, key=lambda k: len(k[1])
+    ):
+        root[sec, low] = low
+        for end in ("es", "s"):
+            if low.endswith(end) and (sec, low[: -len(end)]) in root:
+                root[sec, low] = root[sec, low[: -len(end)]]
+                break
+    keys = [(s, root[s, n.group.lower()]) for n in nodes for s in [section_of(n)]]
+    votes: defaultdict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    for key, n in zip(keys, nodes, strict=True):
+        votes[key][n.group] += 1
+    return [
+        replace(n, group=votes[key].most_common(1)[0][0])
+        for key, n in zip(keys, nodes, strict=True)
+    ]
 
 
 def _nearest(
@@ -215,22 +257,33 @@ def render_memory_page(graph: MemoryGraph, title: str) -> str:
     """One self-contained HTML page: the viewer bundle and the graph in the compact payload
     graphify-constellation's render.mjs writes. Inline, as a page opened from file:// cannot
     fetch a file beside it."""
-    tables: dict[str, dict[str, int]] = {"groups": {}, "files": {}, "rels": {}, "types": {}}
+    tables: dict[str, dict[str, int]] = {"files": {}, "rels": {}, "types": {}}
+    # a topic is its section's: Facts' "system" is not Lessons'
+    groups: dict[tuple[str, str], int] = {}
 
     def ix(table: str, value: str) -> int:
         return tables[table].setdefault(value, len(tables[table]))
 
     at = {n.id: i for i, n in enumerate(graph.nodes)}
     nodes = [
-        [n.label, ix("groups", n.group), ix("files", n.file), n.date, ix("types", n.kind)]
+        [
+            n.label,
+            groups.setdefault((section_of(n), n.group), len(groups)),
+            ix("files", n.file),
+            n.date,
+            ix("types", n.kind),
+        ]
         for n in graph.nodes
     ]
+    by_section: defaultdict[str, list[int]] = defaultdict(list)
+    for (sec, _topic), i in groups.items():
+        by_section[sec].append(i)
     links = [x for e in graph.links for x in (at[e.source], at[e.target], ix("rels", e.type))]
     payload = {
         "v": 2,
         "title": title,
         "labels": {},
-        "names": {str(i): g for g, i in tables["groups"].items()},
+        "names": {str(i): topic for (_sec, topic), i in groups.items()},
         "files": list(tables["files"]),
         "rels": list(tables["rels"]),
         "types": list(tables["types"]),
@@ -239,6 +292,8 @@ def render_memory_page(graph: MemoryGraph, title: str) -> str:
         "terms": TERMS,
         "counts": {"nodes": sum(n.kind != "entity" for n in graph.nodes)},  # memories only
         "hide": [RETIRED],
+        # the sidebar lists topics under these headers, in this order
+        "sections": [[s, by_section[s]] for s in _ORDER if s in by_section],
     }
     # memory text may hold "</script>" or "<!--": no "<" reaches the page raw
     data = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
@@ -273,7 +328,9 @@ def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
         }
     graph = build_memory_graph(agent.db, vectors=vectors, retired=retired)
     path = page_path(agent)
-    path.write_text(render_memory_page(graph, f"{agent.name} memory"), encoding="utf-8")
+    # named for the folder that holds brain/; an agent built without a brain.yaml has only its name
+    owner = agent.project_dir.name if agent.config_path is not None else agent.name
+    path.write_text(render_memory_page(graph, f"{owner}'s Brain"), encoding="utf-8")
     return path, graph
 
 

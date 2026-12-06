@@ -7,6 +7,12 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 ### Added
 - **`brain derive`: memory proposals from past sessions.** With a `derive:` block in `brain.yaml` (`runner: api` or `claude`, `model: claude-haiku-5-5`, `calls: 6`, `backfill_days: 2`), a small model reads the speech of the project's past Claude Code sessions (user and assistant prose, masked as the transcript index masks it; tool calls and their output are left out) and lists the facts, decisions, corrections and patterns worth keeping. An item is kept only with a quote that is in what the model read, said by the speaker it names, with nothing shaped like a secret, and when no record of its kind in the vault already says nearly the same. Each kept item is one line under `## Derived proposals` in the inbox. Nothing is saved until a person or the agent confirms it with `brain_remember`, and a line deleted from the inbox is never staged again. Each transcript is read from where the last run stopped; one written to in the last 30 minutes waits for the next run, and the first run reads no further back than `backfill_days`. A run makes at most `calls` model calls and holds one lock per machine, so the daily jobs of several projects never run the model at the same time. `brain daily` runs it and lists, in the brief, the proposals waiting and a failed run; `brain derive [--transcript FILE] [--dry-run]` runs it by hand. Off without the block.
 
+## [0.20.1] - 2026-12-06
+
+### Changed
+- **The memory page is sorted by the kind of memory.** Its sidebar lists the stars under five headers, in this order: Experiences (decisions and episodes, episodic memory), Facts (semantic), Lessons (corrections and patterns, procedural), Entities and Retired. Each header shows its star count, folds its list of topics and hides or shows all its stars at once; Retired still starts hidden. A topic belongs to its section, so the patterns under a `system` heading are a Lessons topic apart from the facts under one. Inside a section, topics whose names differ only by case or a trailing s or es are merged (`System` and `system`, `business` and `Businesses`) under the spelling most of their stars carry. The payload carries the headers in an optional `sections` field; graphify pages, which have none, keep their one flat list.
+- **The page is named for its project:** `<folder>'s Brain`, the folder that holds `brain/` (or brain.yaml, on the old layout), in the tab and the sidebar. It was `<agent name> memory`.
+
 ## [0.20.0] - 2026-12-06
 
 ### Added
