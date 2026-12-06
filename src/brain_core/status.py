@@ -496,15 +496,24 @@ def lint(root: Path) -> dict[str, Any]:
     }
 
 
+def context_paths(agent: Agent) -> list[Path]:
+    """The always-loaded files ``status.context_files`` names, globs resolved from brain.yaml's
+    folder."""
+    base = agent.config_path.parent if agent.config_path else Path.cwd()
+    out: list[Path] = []
+    for pat in agent.config.status.context_files:
+        p = Path(pat).expanduser()
+        out += [Path(f) for f in sorted(glob.glob(str(p if p.is_absolute() else base / p)))]
+    return out
+
+
 def _context(agent: Agent) -> dict[str, Any]:
     base = agent.config_path.parent if agent.config_path else Path.cwd()
     files: dict[str, int] = {}
-    for pat in agent.config.status.context_files:
-        p = Path(pat).expanduser()
-        for f in sorted(glob.glob(str(p if p.is_absolute() else base / p))):
-            files[Path(f).relative_to(base).as_posix() if str(f).startswith(str(base)) else f] = (
-                len(Path(f).read_bytes()) // 4
-            )
+    for f in context_paths(agent):
+        files[f.relative_to(base).as_posix() if str(f).startswith(str(base)) else str(f)] = (
+            len(f.read_bytes()) // 4
+        )
     return {"tokens": sum(files.values()), "files": files}
 
 

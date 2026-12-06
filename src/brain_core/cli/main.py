@@ -959,8 +959,9 @@ def derive_cmd(
 ) -> None:
     """A small model reads the sessions since the last run and stages, in the inbox, the
     facts, decisions and corrections worth keeping, each with a quote (patterns come from
-    `brain dream`). A proposal whose text names a detail its quote lacks is dropped. Nothing is
-    saved until it is confirmed with brain_remember. Off until brain.yaml has a derive: block;
+    `brain dream`). A proposal whose text names a detail its quote lacks is dropped, and so is
+    one that memory or the always-loaded files already say. Nothing is saved until it is
+    confirmed with brain_remember. Off until brain.yaml has a derive: block;
     `brain daily` runs it."""
     from brain_core import derive
 

@@ -27,6 +27,7 @@ from brain_core.derive import (
     parse,
     prompt,
     run,
+    sentences,
     stage,
     waiting,
 )
@@ -234,6 +235,71 @@ def test_a_known_record_is_dropped(tmp_path: Path) -> None:
     assert kept == [] and why["known"] == 1
 
 
+def test_a_record_of_another_kind_is_known(tmp_path: Path) -> None:
+    vault = VaultStore(tmp_path)
+    vault.write("decision", "Deploys happen on Fridays only")
+    chunk = _chunk(("user", "Deploys happen on Fridays only, never midweek."))
+    item = _item(kind="fact", text="Deploys happen on Fridays only.", quote="deploys happen")
+    kept, why = check([item], chunk, "abc", vault)
+    assert kept == [] and why["known"] == 1
+
+
+def test_a_date_in_the_text_does_not_hide_a_known_record(tmp_path: Path) -> None:
+    # the record keeps its date outside its text; 5 shared words of 7 once the date is left out
+    vault = VaultStore(tmp_path)
+    vault.write("decision", "Billing export stopped, archive kept")
+    said = "The billing export was stopped on 2026-10-09; its archive is kept."
+    item = _item(
+        text="The billing export is stopped and its archive is kept, decided on 2026-10-09.",
+        quote="stopped on 2026-10-09",
+        speaker="assistant",
+    )
+    kept, why = check([item], _chunk(("assistant", said)), "abc", vault)
+    assert kept == [] and why["known"] == 1
+
+
+CONTEXT = """# Atlas: identity
+
+## Teams (since 2026-10-02)
+
+Each team owns its own repository. The build runs every night.
+
+| Team | Repository | Budget |
+|---|---|---|
+| payments (internal) | `~/code/payments` | own |
+| search-api (shared) | `~/code/search-api` | none; its costs and invoices are billed to Atlas |
+"""
+
+
+def test_context_sentences_split_lines_and_carry_a_table_header() -> None:
+    got = sentences(CONTEXT)
+    assert "Each team owns its own repository." in got
+    assert "The build runs every night." in got
+    assert (
+        "| Team | Repository | Budget | | search-api (shared) | `~/code/search-api` | "
+        "none; its costs and invoices are billed to Atlas |"
+    ) in got
+    assert not any(s.startswith("|---") for s in got)
+
+
+def test_an_item_the_context_files_already_say_is_known(tmp_path: Path) -> None:
+    # 8 of its 11 words are in the table row read with its header, 7 without it
+    said = "As agreed on 2026-10-02, search-api's costs now land in the Atlas budget."
+    item = _item(
+        kind="fact",
+        text="As agreed on 2026-10-02, search-api's costs now land in the Atlas budget.",
+        quote="search-api's costs now land in the Atlas budget",
+        speaker="assistant",
+    )
+    chunk = _chunk(("assistant", said))
+    kept, why = check([item], chunk, "abc", VaultStore(tmp_path), sentences(CONTEXT))
+    assert kept == [] and why["known"] == 1
+    other = _item(kind="fact", text="The payments app ships on Fridays.", quote="payments app")
+    chunk = _chunk(("user", "The payments app ships on Fridays."))
+    kept, why = check([other], chunk, "abc", VaultStore(tmp_path), sentences(CONTEXT))
+    assert len(kept) == 1 and not why
+
+
 def test_a_secret_shaped_item_is_dropped(tmp_path: Path) -> None:
     chunk = _chunk(("user", "Remember: we ship on Fridays."))
     item = _item(kind="fact", text="The deploy token is ghp_" + "a1B2" * 9)
@@ -289,11 +355,13 @@ def test_a_dotfile_a_variable_or_a_longer_name_the_quote_lacks_drops_the_item(
 
 
 def test_details_held_by_the_quote_are_kept(tmp_path: Path) -> None:
-    chunk = _chunk(("user", "Well, it is 3.6 GB for the app, too big."))
-    quote = "it is 3.6 GB for the app"
+    # two messages: two items on one message would be one remark
+    chunk = _chunk(
+        ("user", "Well, it is 3.6 GB for the app, too big."), ("user", "It was 3.6 GB for the app.")
+    )
     items = [
-        _item(kind="fact", text="The app takes 3.6 GB.", quote=quote),
-        _item(kind="fact", text="On 2026-12-01 the app took 3.6 GB.", quote=quote),
+        _item(kind="fact", text="The app takes 3.6 GB.", quote="it is 3.6 GB for the app"),
+        _item(kind="fact", text="On 2026-12-01 the app took 3.6 GB.", quote="it was 3.6 GB for"),
     ]
     kept, why = check(items, chunk, "abc", VaultStore(tmp_path))
     assert [p.text for p in kept] == [i["text"] for i in items] and why["wider"] == 0
@@ -306,6 +374,94 @@ def test_details_held_by_the_quote_are_kept(tmp_path: Path) -> None:
     items = [_item(kind="fact", text=t, quote=q) for t, q in pairs]
     kept, why = check(items, _chunk(*(("user", q) for _t, q in pairs)), "abc", VaultStore(tmp_path))
     assert len(kept) == 4 and why["wider"] == 0
+
+
+PLAN = (
+    "If the user agrees, as you asked, the tidy-up is renaming the invoice archive folders on "
+    "the team drive and pausing the nightly sync."
+)
+GO = "yes, rename the invoice folders and pause the sync"
+
+
+def test_a_word_taken_from_another_row_drops_the_item(tmp_path: Path) -> None:
+    # "archive" and "team drive" are the agent's words, not the remark the quote is from
+    chunk = _chunk(("assistant", PLAN), ("user", GO))
+    items = [
+        _item(text="Rename the invoice archive folders.", quote="rename the invoice folders"),
+        _item(
+            text="The user approved renaming the invoice archive folders on the team drive.",
+            quote=GO,
+        ),
+    ]
+    kept, why = check(items, chunk, "abc", VaultStore(tmp_path))
+    assert kept == [] and why["wider"] == 2
+
+
+def test_rewording_in_words_said_nowhere_else_is_kept(tmp_path: Path) -> None:
+    # "the user" and "approved" name the speaker and the act, "asked" is a word of any remark,
+    # even when another row has them; an inflection ("renaming" for "rename") is the same word
+    items = [
+        _item(
+            text="The user approved renaming the invoice folders and pausing the sync.", quote=GO
+        ),
+        _item(text="The user asked for the invoice folders to be renamed.", quote="yes, rename"),
+    ]
+    for item in items:
+        kept, why = check(
+            [item], _chunk(("assistant", PLAN), ("user", GO)), "abc", VaultStore(tmp_path)
+        )
+        assert len(kept) == 1 and not why, item["text"]
+
+
+def test_in_a_long_conversation_only_borrowed_details_count(tmp_path: Path) -> None:
+    # real chunks hold dozens of rows, so the plain words of a rewording are said elsewhere too
+    chunk = _chunk(
+        ("user", "Can you check why the nightly sync failed again? I asked about it last week."),
+        ("assistant", "It ran out of time twice. I want to look at the folders it reads first."),
+        ("user", "ok, what do you need from me?"),
+        ("assistant", "Nothing yet: I will use the logs and tell you what I find."),
+        (
+            "assistant",
+            "The sync reads every invoice folder, one at a time, and the names are long.",
+        ),
+        ("user", "then what do we do?"),
+        ("assistant", PLAN),
+        ("user", GO),
+    )
+    fair = _item(text="The user wants the invoice folders renamed and the sync paused.", quote=GO)
+    wide = _item(text="The user wants the invoice archive folders renamed.", quote=GO)
+    assert len(check([fair], chunk, "abc", VaultStore(tmp_path))[0]) == 1
+    assert check([wide], chunk, "abc", VaultStore(tmp_path))[1]["wider"] == 1
+
+
+def test_one_remark_makes_one_proposal(tmp_path: Path) -> None:
+    # the item that holds more of the remark stays, whichever the model listed first
+    chunk = _chunk(("user", GO))
+    items = [
+        _item(text="The user agreed.", quote="yes"),
+        _item(text="The user decided to rename the invoice folders and pause the sync.", quote=GO),
+    ]
+    kept, why = check(items, chunk, "abc", VaultStore(tmp_path))
+    assert [p.quote for p in kept] == [GO] and why["duplicate remark"] == 1
+
+
+def test_separate_points_of_one_agent_message_stay_separate(tmp_path: Path) -> None:
+    said = "The build runs every night. The cache lives in the build folder."
+    chunk = _chunk(("user", "How does the build work?"), ("assistant", said))
+    items = [
+        _item(kind="fact", text="The build runs nightly.", quote="the build runs every night"),
+        _item(kind="fact", text="The cache is in the build folder.", quote="the cache lives in"),
+        _item(kind="fact", text="The build runs.", quote="build runs every"),
+    ]
+    items = [i | {"speaker": "assistant"} for i in items]
+    kept, why = check(items, chunk, "abc", VaultStore(tmp_path))
+    assert [p.text for p in kept] == [items[0]["text"], items[1]["text"]]
+    assert why["duplicate remark"] == 1  # its quote overlaps the first one's
+
+
+def test_the_prompt_asks_for_one_item_per_remark_in_its_own_words() -> None:
+    assert "One item per user message" in SYSTEM and "covering all of it" in SYSTEM
+    assert '"the user"' in SYSTEM and "word or reason taken from elsewhere" in SYSTEM
 
 
 def test_derive_proposes_no_patterns(tmp_path: Path) -> None:
@@ -420,6 +576,16 @@ def test_a_run_stages_quoted_items_in_the_inbox(tmp_path: Path) -> None:
     assert "[decision] Releases ship on Fridays." in inbox
     assert {f: (vault.root / f).read_bytes() for f in before} == before
     assert waiting(agent, vault) == 1
+
+
+def test_a_run_drops_what_the_context_files_already_say(tmp_path: Path) -> None:
+    agent = make(tmp_path)
+    rules = tmp_path / "atlas" / "CLAUDE.md"  # status.context_files: ../CLAUDE.md
+    text = rules.read_text(encoding="utf-8") + "\nReleases ship on Fridays.\n"
+    rules.write_text(text, encoding="utf-8")
+    session(tmp_path, agent, SAID)
+    out = run(agent, run=Fake([ITEM]), now=NOW)
+    assert (out["staged"], out["dropped"]["known"], out["dropped"]["duplicate remark"]) == (0, 1, 0)
 
 
 def test_a_second_run_reads_only_new_lines(tmp_path: Path) -> None:
