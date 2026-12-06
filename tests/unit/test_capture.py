@@ -192,6 +192,19 @@ def test_checkpoint_reads_the_whole_file_at_a_first_compaction(tmp_path: Path) -
     assert checkpoint(tmp_path / "s3.jsonl") == ""  # no speech anywhere
 
 
+def test_checkpoint_reads_past_a_line_of_another_shape(tmp_path: Path) -> None:
+    from brain_core.capture import checkpoint
+
+    t = tmp_path / "s4.jsonl"
+    odd = [
+        json.dumps({"type": "assistant", "message": "plain reply text here"}),
+        "[" * 100_000 + '"isCompactSummary"' + "]" * 100_000,
+    ]
+    t.write_text("\n".join([*odd, line("user", "please fix the flaky upload test", "u1")]) + "\n")
+    asked = [ln[2:] for ln in checkpoint(t).splitlines() if ln.startswith("- ")]
+    assert asked == ["please fix the flaky upload test"]
+
+
 def test_brief_hook_adds_the_checkpoint_only_after_a_compaction(tmp_path: Path) -> None:
     runner.invoke(app, ["init", "bot", "--path", str(tmp_path), "--lite"])
     t = compacted(tmp_path)
