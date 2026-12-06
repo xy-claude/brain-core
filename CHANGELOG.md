@@ -4,6 +4,11 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-07
+
+### Fixed
+- **Keyword recall pages no longer repeat or skip records.** With no vectors and no model judge, the default install, each page fetched a deeper candidate list than the one before, so a record could fall between two pages or show on both. Every page within the first 40 results of each kind of memory now comes from one list; past that the list still grows with the page. Measured on a snapshot of a real memory, keyword-only, the 143 labelled questions found one more answer (96 of 131) and lost none; the median search went from 90 to 105 ms, still below 0.23.0's 118 ms. A depth of 150, tried first, made keyword recall 47% slower.
+
 ## [0.23.1] - 2026-12-07
 
 ### Fixed
