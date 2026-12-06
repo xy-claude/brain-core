@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-12-06
+
 ### Changed
 - **Running install.sh again updates brain-core with `brain update --apply`**, as `brain update` would: the extras, the Python and a pin are kept, the new version and the extras' imports are checked, and the embed worker is stopped. A refusal or a failure is printed and the rest of the install goes on. A copy installed from git or a folder is now left alone, with the command that moves it to PyPI; before, the second run upgraded it from git. A `brain` older than 0.21.0 gets `uv tool upgrade`. install.ps1 keeps `uv tool upgrade`: `brain update --apply` runs from brain.exe, the file uv would have to replace, and uv cannot replace a running brain.exe. Both installers drop `--no-cache`, which downloaded every package again, torch too; `uv tool upgrade` asks PyPI's index again without it.
 
