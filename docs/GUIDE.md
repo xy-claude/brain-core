@@ -9,7 +9,7 @@ How brain-core works, the first session, what is in the agent folder, and how me
 brain-core gives your Claude Code agent a memory it owns. What you tell it is kept as Markdown files on your computer, one memory per project, and found again by its words, and by its meaning when search by meaning is installed. It plugs into Claude Code through MCP (the standard way to give Claude Code new tools) with five tools: a session start and end, remember, recall, distill a source, and a health check.
 
 - **Remembers across sessions.** Each session starts with a short brief: recent decisions, facts that changed, corrections you gave.
-- **Finds things by words and by meaning.** Every answer names the file and date it came from, and a weak match is reported as weak instead of passed off as an answer.
+- **Finds things by words, and by meaning when you add it** (`--vectors` or `--hindsight` at install). Every answer names the file and date it came from, and a weak match is reported as weak instead of passed off as an answer.
 - **Keeps the old value when a fact changes.** The new value comes first, and the old line stays in the file.
 - **Captures what you said.** Hooks save the session as it goes, and a failed command brings back what earlier sessions did about it.
 - **One memory per project.** Each project has a `brain/` folder you can open, read and edit like any other notes.
