@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+### Fixed
+- `docs/INSTALL.md`: the `--lite` note said a lite install gives up search by meaning and mental models. Only the weekly reflection needs Hindsight: local vectors (`[vectors]`, macOS and Linux) give search by meaning, and `brain models` writes the mental models through the Claude Code login or an API key.
+
 ## [0.22.2] - 2026-12-06
 
 ### Changed

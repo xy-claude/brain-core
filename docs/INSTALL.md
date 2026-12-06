@@ -28,7 +28,7 @@ Pick two names before you run the command: the agent's name (`--agent`), which b
 curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent Atlas --user Alex --desktop
 ```
 
-In a hurry, or no 2 GB to spare? Add `--lite`: vault plus SQLite full-text search, no Hindsight, installed in about a minute. Everything in the five tools works, including search keys, which is how a question in other words finds a memory. What you give up is search by meaning, mental models and the weekly reflection. The recall numbers in [Does it work?](EVALS.md) are measured without Hindsight on the recall path. Upgrade any time with `brain hindsight install`, then uncomment the `hindsight:` block in `brain.yaml`.
+In a hurry, or no 2 GB to spare? Add `--lite`: vault plus SQLite full-text search, no Hindsight, installed in about a minute. Everything in the five tools works, including search keys, which is how a question in other words finds a memory. What you give up is Hindsight's weekly reflection, the one step only Hindsight runs. Search by meaning can come from local vectors instead: the `[vectors]` extra, set up as in [Does it work?](EVALS.md), on macOS and Linux for now. Mental models do not need Hindsight either: `brain models` writes them through your Claude Code login or an API key ([Mental models](GUIDE.md#mental-models)). The recall numbers in [Does it work?](EVALS.md) are measured without Hindsight on the recall path. Upgrade any time with `brain hindsight install`, then uncomment the `hindsight:` block in `brain.yaml`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent Atlas --user Alex --desktop --lite
