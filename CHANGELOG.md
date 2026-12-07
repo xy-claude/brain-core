@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.23.5] - 2026-12-07
+
 ### Added
 - **The memory page has a tab icon:** the brain-core mark, built into the page, as a page opened from a file cannot load an icon from another folder.
 
