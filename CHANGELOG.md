@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.23.3] - 2026-12-07
+
 ### Changed
 - **The memory page has an update button where Share was.** It shows the brain-core version that wrote the page, or "Update to X" when `brain daily` last saw a newer release on PyPI. A page opened from a file cannot run a command, so a click copies `brain update --apply` (or `brain update` when nothing newer was seen) to paste in a terminal. The page sends no request: it shows what the last check saved in `data/update.json`, so with `cron.update_check: false` it only knows what a check before the switch saw. The SVG download is gone.
 - **The memory page is dark only.** The Light/Dark button is gone, and the page no longer follows the system theme or a choice saved in the browser.
