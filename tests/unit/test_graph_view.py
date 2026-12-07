@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from brain_core import Agent
+from brain_core import Agent, __version__
 from brain_core.cli.main import app
 from brain_core.embed import FakeEmbedder
 from brain_core.graph_view import (
@@ -24,6 +24,7 @@ from brain_core.graph_view import (
     MemoryNode,
     build_memory_graph,
     render_memory_page,
+    update_button,
     write_memory_page,
 )
 from brain_core.remember import brain_remember
@@ -329,6 +330,43 @@ def test_viewer_asset_inlined() -> None:
     assert re.sub(r"</script", r"<\\/script", js, flags=re.IGNORECASE) in page
 
 
+def test_viewer_has_update_button_not_share() -> None:
+    js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
+    assert 'Ne.update&&(0,yt.jsxs)("button",{id:"brain-update"' in js  # a viewer re-sync drops it
+    assert 'title:x("exportSvgTitle")' not in js
+    assert "update" not in payload(render_memory_page(MemoryGraph([], []), "t"))
+
+
+def test_page_is_dark_only() -> None:
+    js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
+    assert "function rS(){return[!0]}" in js and 't?"Light":"Dark"' not in js  # no toggle
+    page = render_memory_page(MemoryGraph([], []), "t")
+    assert page.startswith('<!doctype html><html lang="en" class="dark">')  # the canvas reads it
+
+
+def test_update_button_from_daily_check(tmp_path: Path) -> None:
+    newer = ".".join([*__version__.split(".")[:-1], str(int(__version__.split(".")[-1]) + 1)])
+    b = update_button(tmp_path)
+    assert (b["newer"], b["label"], b["command"]) == (
+        "",
+        f"brain-core {__version__}",
+        "brain update",
+    )
+    assert "no PyPI check yet" in b["title"]
+    (tmp_path / "update.json").write_text(json.dumps({"checked": "2026-12-07", "latest": newer}))
+    b = update_button(tmp_path)
+    assert (b["newer"], b["label"], b["command"]) == (
+        newer,
+        f"Update to {newer}",
+        "brain update --apply",
+    )
+    assert "2026-12-07" in b["title"] and __version__ in b["title"]
+    (tmp_path / "update.json").write_text(json.dumps({"latest": __version__}))
+    assert update_button(tmp_path)["newer"] == ""
+    (tmp_path / "update.json").write_text("[1]")
+    assert update_button(tmp_path)["command"] == "brain update", "a damaged file is no update"
+
+
 def two_facts(tmp_path: Path) -> tuple[Path, Path]:
     """A brain.yaml with a vault holding two facts of one day, and its data folder."""
     vault = tmp_path / "vault"
@@ -371,6 +409,7 @@ def test_page_in_data_dir_without_config_path(tmp_path: Path) -> None:
         path, _graph = write_memory_page(bare)
     assert path == data / "memory-graph.html"
     assert payload(path.read_text())["title"] == "T's Brain"  # no folder to name: its name
+    assert payload(path.read_text())["update"] == update_button(data)
 
 
 def test_retired_star_grouped_and_hidden(tmp_path: Path) -> None:

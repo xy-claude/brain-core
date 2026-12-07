@@ -20,6 +20,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
+from brain_core import update
 from brain_core.storage.db import Database
 from brain_core.stores.vault import VaultStore
 
@@ -253,10 +254,10 @@ def _nearest(
     return out, ""
 
 
-def render_memory_page(graph: MemoryGraph, title: str) -> str:
+def render_memory_page(graph: MemoryGraph, title: str, button: dict[str, str] | None = None) -> str:
     """One self-contained HTML page: the viewer bundle and the graph in the compact payload
     graphify-constellation's render.mjs writes. Inline, as a page opened from file:// cannot
-    fetch a file beside it."""
+    fetch a file beside it. ``button`` is ``update_button``'s; without it the page has none."""
     tables: dict[str, dict[str, int]] = {"files": {}, "rels": {}, "types": {}}
     # a topic is its section's: Facts' "system" is not Lessons'
     groups: dict[tuple[str, str], int] = {}
@@ -295,12 +296,15 @@ def render_memory_page(graph: MemoryGraph, title: str) -> str:
         # the sidebar lists topics under these headers, in this order
         "sections": [[s, by_section[s]] for s in _ORDER if s in by_section],
     }
+    if button:
+        payload["update"] = button
     # memory text may hold "</script>" or "<!--": no "<" reaches the page raw
     data = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
     js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
     js = re.sub(r"</script", r"<\\/script", js, flags=re.IGNORECASE)
     return (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        # dark only: the viewer reads this class, and the page has no theme toggle
+        '<!doctype html><html lang="en" class="dark"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="generator" content="brain-core memory-constellation">'
         f"<title>{html.escape(title)}</title>"
@@ -330,8 +334,35 @@ def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
     path = page_path(agent)
     # named for the folder that holds brain/; an agent built without a brain.yaml has only its name
     owner = agent.project_dir.name if agent.config_path is not None else agent.name
-    path.write_text(render_memory_page(graph, f"{owner}'s Brain"), encoding="utf-8")
+    page = render_memory_page(graph, f"{owner}'s Brain", update_button(agent.data_dir))
+    path.write_text(page, encoding="utf-8")
     return path, graph
+
+
+def update_button(data_dir: Path) -> dict[str, str]:
+    """The page's update button, from what ``brain daily`` last saw on PyPI: the page sends no
+    request. A page opened from a file cannot run a command, so a click copies the one to run."""
+    from brain_core import __version__  # here, not at the top: the package imports this module
+
+    latest, checked = update.remembered(data_dir)
+    on = f" on {checked}" if checked else ""
+    if update._key(latest) > update._key(__version__):
+        command = f"{update.UPGRADE} --apply"
+        return {
+            "newer": latest,
+            "label": f"Update to {latest}",
+            "command": command,
+            "title": f"This page was written by brain-core {__version__}; PyPI had {latest}{on}. "
+            f"Click to copy `{command}`, then run it in a terminal.",
+        }
+    seen = f"PyPI had nothing newer{on}" if latest else "no PyPI check yet"
+    return {
+        "newer": "",
+        "label": f"brain-core {__version__}",
+        "command": update.UPGRADE,
+        "title": f"This page was written by brain-core {__version__}; {seen}. "
+        f"Click to copy `{update.UPGRADE}`, which asks PyPI now and shows what it would install.",
+    }
 
 
 def page_path(agent: Agent) -> Path:

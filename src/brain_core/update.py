@@ -2,7 +2,8 @@
 ``brain update`` (self_update.py) installs, when a person runs it.
 
 ``brain daily`` asks PyPI once a day and keeps the answer in ``data/update.json``. The brief,
-``brain doctor`` and ``brain_status`` read that file, so they never touch the network.
+``brain doctor``, ``brain_status`` and the memory page's update button read that file, so they
+never touch the network.
 ``cron.update_check: false`` in ``brain.yaml`` stops the request.
 """
 
@@ -90,12 +91,18 @@ def check(data_dir: Path, today: date) -> str | None:
     return found
 
 
+def remembered(data_dir: Path) -> tuple[str, str]:
+    """The newest version ``check`` last saw on PyPI and the day it asked; ('', '') for none."""
+    try:
+        d = json.loads((data_dir / FILE).read_text(encoding="utf-8"))
+        return str(d["latest"]), str(d.get("checked", ""))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return "", ""
+
+
 def notice(data_dir: Path) -> str:
     """One line when the remembered version is newer than the one running, else ''."""
-    try:
-        found = str(json.loads((data_dir / FILE).read_text(encoding="utf-8"))["latest"])
-    except (OSError, ValueError, KeyError):
-        return ""
+    found, _checked = remembered(data_dir)
     from brain_core import __version__  # here, not at the top: the package imports this module
 
     if _key(found) <= _key(__version__):
