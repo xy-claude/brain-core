@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/src/brain_core/viewer/mark.svg" alt="brain-core: Local Memory for Claude Code Agents" width="160">
+  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/docs/img/banner.png" alt="brain-core: Local Memory for Claude Code Agents" width="100%">
 </p>
 
 <p align="center">
@@ -12,8 +12,6 @@
 </p>
 <!-- mcp-name: io.github.xy-claude/brain-core -->
 
-
-# brain-core
 
 **A memory for your Claude Code agent that survives the session.**
 
