@@ -333,6 +333,9 @@ def test_viewer_asset_inlined() -> None:
 def test_viewer_has_update_button_not_share() -> None:
     js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
     assert 'Ne.update&&(0,yt.jsxs)("button",{id:"brain-update"' in js  # a viewer re-sync drops it
+    assert 'className:Ne.update.newer?"glow":void 0,disabled:!Ne.update.command,' in js
+    assert 'Ne.update.newer&&(0,yt.jsx)("span",{className:"orbit","aria-hidden":"true"})' in js
+    assert "@keyframes orbit" in render_memory_page(MemoryGraph([], []), "t")
     assert 'title:x("exportSvgTitle")' not in js
     assert "update" not in payload(render_memory_page(MemoryGraph([], []), "t"))
 
@@ -362,7 +365,11 @@ def test_update_button_from_daily_check(tmp_path: Path) -> None:
     )
     assert "2026-12-07" in b["title"] and __version__ in b["title"]
     (tmp_path / "update.json").write_text(json.dumps({"latest": __version__}))
-    assert update_button(tmp_path)["newer"] == ""
+    b = update_button(tmp_path)
+    assert (b["newer"], b["command"]) == ("", ""), "up to date: nothing to copy, button disabled"
+    assert "nothing newer" in b["title"] and "Click" not in b["title"]
+    (tmp_path / "update.json").write_text(json.dumps({"latest": "soon"}))
+    assert update_button(tmp_path)["command"] == "brain update", "not a version: no claim"
     (tmp_path / "update.json").write_text("[1]")
     assert update_button(tmp_path)["command"] == "brain update", "a damaged file is no update"
 

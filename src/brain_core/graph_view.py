@@ -254,6 +254,27 @@ def _nearest(
     return out, ""
 
 
+# the update button (update_button): dim while disabled, and when a newer release is out a light
+# circles its border once in 4.5 s. The blur sits on a child so it runs after the ring's mask
+# (filter comes before mask on one box); !important wins over the inline hover opacity and cursor
+BUTTON_CSS = (
+    '@property --orbit{syntax:"<angle>";inherits:true;initial-value:0deg}'
+    "@keyframes orbit{to{--orbit:360deg}}"
+    "#brain-update:disabled{opacity:.4!important;cursor:default!important}"
+    "#brain-update.glow{position:relative;opacity:1!important;animation:orbit 4.5s linear infinite}"
+    "#brain-update .orbit{position:absolute;inset:-1px;border-radius:inherit;filter:blur(6px);"
+    "pointer-events:none}"
+    # without the mask the gradient would cover the label: no ring at all then
+    "@supports (mask-composite:exclude){"
+    '#brain-update .orbit::before,#brain-update.glow::after{content:"";position:absolute;inset:0;'
+    "border-radius:inherit;padding:2.5px;pointer-events:none;background:conic-gradient("
+    "from var(--orbit),#5b6fd94d 0 18%,#8fb8e8 34%,#fff 50%,#8fb8e8 66%,#5b6fd94d 82%);"
+    "mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}"
+    "#brain-update.glow::after{inset:-1px;padding:1.4px}}"
+    "@media (prefers-reduced-motion:reduce){#brain-update.glow{animation:none}}"
+)
+
+
 def render_memory_page(graph: MemoryGraph, title: str, button: dict[str, str] | None = None) -> str:
     """One self-contained HTML page: the viewer bundle and the graph in the compact payload
     graphify-constellation's render.mjs writes. Inline, as a page opened from file:// cannot
@@ -308,7 +329,7 @@ def render_memory_page(graph: MemoryGraph, title: str, button: dict[str, str] | 
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="generator" content="brain-core memory-constellation">'
         f"<title>{html.escape(title)}</title>"
-        "<style>html,body{margin:0;height:100%;overflow:hidden}</style></head>"
+        f"<style>html,body{{margin:0;height:100%;overflow:hidden}}{BUTTON_CSS}</style></head>"
         '<body><div id="root"></div>'
         f'<script id="graphify-data" type="application/json">{data}</script>'
         f"<script>{js}</script></body></html>"
@@ -341,7 +362,8 @@ def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
 
 def update_button(data_dir: Path) -> dict[str, str]:
     """The page's update button, from what ``brain daily`` last saw on PyPI: the page sends no
-    request. A page opened from a file cannot run a command, so a click copies the one to run."""
+    request. A page opened from a file cannot run a command, so a click copies the one to run;
+    an empty ``command`` disables the button, and a ``newer`` one makes its border glow."""
     from brain_core import __version__  # here, not at the top: the package imports this module
 
     latest, checked = update.remembered(data_dir)
@@ -355,12 +377,19 @@ def update_button(data_dir: Path) -> dict[str, str]:
             "title": f"This page was written by brain-core {__version__}; PyPI had {latest}{on}. "
             f"Click to copy `{command}`, then run it in a terminal.",
         }
-    seen = f"PyPI had nothing newer{on}" if latest else "no PyPI check yet"
+    if update._key(latest):  # up to date: nothing to copy, so the page disables the button
+        return {
+            "newer": "",
+            "label": f"brain-core {__version__}",
+            "command": "",
+            "title": f"This page was written by brain-core {__version__}; "
+            f"PyPI had nothing newer{on}.",
+        }
     return {
         "newer": "",
         "label": f"brain-core {__version__}",
         "command": update.UPGRADE,
-        "title": f"This page was written by brain-core {__version__}; {seen}. "
+        "title": f"This page was written by brain-core {__version__}; no PyPI check yet. "
         f"Click to copy `{update.UPGRADE}`, which asks PyPI now and shows what it would install.",
     }
 

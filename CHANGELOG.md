@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+### Changed
+- **The memory page's update button is disabled when brain-core is up to date,** that is, when the last `brain daily` check found nothing newer on PyPI. Before any check it stays clickable and copies `brain update`. When a newer release is out, a light circles the button's border, one lap every 4.5 seconds (it stops for systems set to reduce motion).
+
 ## [0.23.3] - 2026-12-07
 
 ### Changed
