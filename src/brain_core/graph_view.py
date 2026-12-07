@@ -9,6 +9,7 @@ numpy is needed only for the semantic links; without it the rest is still drawn.
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import re
@@ -321,14 +322,17 @@ def render_memory_page(graph: MemoryGraph, title: str, button: dict[str, str] | 
         payload["update"] = button
     # memory text may hold "</script>" or "<!--": no "<" reaches the page raw
     data = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
-    js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
+    viewer = files("brain_core.viewer")
+    js = viewer.joinpath("constellation.js").read_text(encoding="utf-8")
     js = re.sub(r"</script", r"<\\/script", js, flags=re.IGNORECASE)
+    mark = base64.b64encode(viewer.joinpath("mark.svg").read_bytes()).decode()  # the tab icon
     return (
         # dark only: the viewer reads this class, and the page has no theme toggle
         '<!doctype html><html lang="en" class="dark"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="generator" content="brain-core memory-constellation">'
         f"<title>{html.escape(title)}</title>"
+        f'<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{mark}">'
         f"<style>html,body{{margin:0;height:100%;overflow:hidden}}{BUTTON_CSS}</style></head>"
         '<body><div id="root"></div>'
         f'<script id="graphify-data" type="application/json">{data}</script>'

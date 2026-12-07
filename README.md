@@ -1,7 +1,15 @@
-[![CI](https://github.com/xy-claude/brain-core/actions/workflows/test.yml/badge.svg)](https://github.com/xy-claude/brain-core/actions/workflows/test.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/xy-claude/brain-core/blob/main/LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://github.com/xy-claude/brain-core/blob/main/pyproject.toml)
-[![Glama score](https://glama.ai/mcp/servers/xy-claude/brain-core/badges/score.svg)](https://glama.ai/mcp/servers/xy-claude/brain-core)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/xy-claude/brain-core/main/src/brain_core/viewer/mark.svg" alt="brain-core: Local Memory for Claude Code Agents" width="160">
+</p>
+
+<p align="center">
+  <a href="https://github.com/xy-claude/brain-core/actions/workflows/test.yml"><img src="https://github.com/xy-claude/brain-core/actions/workflows/test.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/brain-core-mcp/"><img src="https://img.shields.io/pypi/v/brain-core-mcp?color=4F6CF5&label=pypi" alt="PyPI"></a>
+  <img src="https://img.shields.io/badge/python-3.12%2B-4A2FF0" alt="Python 3.12+">
+  <img src="https://img.shields.io/badge/MCP-server-38C6FA" alt="MCP server">
+  <a href="https://github.com/xy-claude/brain-core/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-0E0F2C" alt="MIT"></a>
+  <a href="https://glama.ai/mcp/servers/xy-claude/brain-core"><img src="https://glama.ai/mcp/servers/xy-claude/brain-core/badges/score.svg" alt="Glama score"></a>
+</p>
 <!-- mcp-name: io.github.xy-claude/brain-core -->
 
 

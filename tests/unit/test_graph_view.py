@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import re
@@ -345,6 +346,15 @@ def test_page_is_dark_only() -> None:
     assert "function rS(){return[!0]}" in js and 't?"Light":"Dark"' not in js  # no toggle
     page = render_memory_page(MemoryGraph([], []), "t")
     assert page.startswith('<!doctype html><html lang="en" class="dark">')  # the canvas reads it
+
+
+def test_page_has_the_mark_as_tab_icon() -> None:
+    page = render_memory_page(MemoryGraph([], []), "t")
+    icon = re.search(
+        r'<link rel="icon" type="image/svg\+xml" href="data:image/svg\+xml;base64,([^"]+)">', page
+    )
+    mark = files("brain_core.viewer").joinpath("mark.svg").read_bytes()
+    assert icon and base64.b64decode(icon[1]) == mark and mark.startswith(b"<svg")
 
 
 def test_update_button_from_daily_check(tmp_path: Path) -> None:
