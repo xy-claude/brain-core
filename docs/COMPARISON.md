@@ -7,7 +7,7 @@ Honest table, as of 12 November 2026 (brain-core 0.5.1), from each project's own
 | Runs | local | local | local (Docker: Qdrant + API + UI) or hosted | local |
 | MCP tools | 5 | 4–5 | 3–4 (add, search, list, delete) | none |
 | Storage you can open and edit | markdown vault; SQLite is a rebuildable index of it | SQLite + web viewer | Qdrant vectors + Postgres | one markdown file |
-| Search | keyword index (SQLite FTS5, bm25) over every record, plus search keys saved with each memory; about 45 ms | SQLite FTS5 plus Chroma vectors | vector search in Qdrant | none: the whole file is loaded |
+| Search | keyword index (SQLite FTS5, bm25) over every record, plus search keys saved with each memory; about 105 ms on a 7,200-record vault | SQLite FTS5 plus Chroma vectors | vector search in Qdrant | none: the whole file is loaded |
 | How memories get written | the agent calls `brain_remember`, every layer reports its status | hooks capture sessions automatically, AI compresses them | the agent calls `add_memories` | you edit the file |
 | Changed facts | `⚠ Fact changed` banner, old line kept and ranked below the new one | new observation | overwritten or added | you edit the file |
 | A search that finds nothing good | the reply says `weak_match`; the agent retries and teaches the memory the question | not documented | not documented | n/a |
