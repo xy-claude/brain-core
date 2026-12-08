@@ -1,7 +1,7 @@
 # Show HN draft
 
 **Title (80 chars max):**
-Show HN: brain-core – a local memory for Claude Code agents, five tools, one install
+Show HN: brain-core, local memory for Claude Code agents with a published eval
 
 **URL:** https://github.com/xy-claude/brain-core
 
@@ -9,12 +9,16 @@ Show HN: brain-core – a local memory for Claude Code agents, five tools, one i
 
 Every session with a coding agent starts from zero: the project, last week's decision, the thing it got wrong on Tuesday, all explained again. The memory add-ons I tried put my notes in someone's cloud, exposed 20 to 40 tools the agent could not choose between, and none showed an eval.
 
-brain-core is one local MCP server with five tools: `brain_session` (start/end), `brain_recall`, `brain_remember`, `brain_distill`, `brain_status`. Memory is markdown files you can open in Obsidian or grep, plus SQLite with FTS, plus a self-hosted vector store (Hindsight, MIT) that the installer sets up for you. A changed fact gets a "⚠ Fact changed" banner with the old line kept, never deleted. Two cron jobs write the next morning's brief and back everything up.
+brain-core is one local MCP server with five tools: `brain_session` (start/end), `brain_recall`, `brain_remember`, `brain_distill`, `brain_status`. Memory is markdown files you can open in Obsidian or grep, indexed by one SQLite FTS5 index. A changed fact gets a "⚠ Fact changed" banner with the old line kept, never deleted. Every recall result names its file and date. When nothing on disk holds most of what was asked, the reply says `weak_match` instead of returning its best guess.
 
-It installs with one line on macOS or Linux (`curl … | bash -s -- --agent Atlas --user Alex`), or `uv tool install brain-core-mcp`. `brain init` writes the agent folder: CLAUDE.md, rules, skills, a bash guard hook, the vault.
+It installs with one line: `curl … | bash -s -- --agent Atlas --user Alex` on macOS and Linux, or a PowerShell line (`irm … install.ps1`, then `-Agent Atlas -User Alex`) on Windows. `uv tool install brain-core-mcp` works too. `brain init` writes the agent folder: CLAUDE.md, rules, skills, four hooks, the vault. No API key is needed and the install takes about a minute.
 
-Numbers: the eval runs in CI on a synthetic vault (20/20 recall), and on my own vault with seven months of sessions it scores 20/20 on the tuning set and 10/10 on a held-out set written before running. Recall is about 1.7 s per query; a start block is about 4 s and under 6k tokens. The generic rulebook costs 3k always-loaded tokens.
+Numbers. CI runs 28 recall tasks and 11 write scenarios on a synthetic vault; those are a regression test, not proof of recall. The real test is 143 questions on my own vault (seven months, about 3,200 records), each labelled with the record that answers it. A model wrote the questions and the labels by reading the records, and no person has checked them yet. Questions that reword the memory went from 13 of 75 to 51 of 75 between 0.4 and 0.5.1. Questions about things never saved are flagged 11 of 12 times. Median recall is about 105 ms on 0.23.2, with the vault now at about 7,200 records. A third of reworded questions still miss, and docs/EVALS.md shows every row, including the bad ones.
 
-What it is not: not hosted, not multi-user, no UI beyond Hindsight's. Linux support is two days old. Hindsight is a 2 GB first install, which is the thing I would most like to make optional.
+The result I did not expect: a small embedding model did not earn its place. I blended a local one into the keyword ranking and got 113 of 143 against 110, with a changed value coming back ahead of its replacement. What closed the gap was search keys: when the agent saves a memory it also saves the other words you might ask for it by. A stronger model (Qwen3-Embedding-0.6B) run as a second search beside keywords, joined by rank instead of blended by score, did help: on 147 held-out questions recall went from 98 to 115, and to 134 with a model judge reading the best 50. So keywords and keys are the default, and vectors (`--vectors`, macOS and Linux) and the judge are opt-in.
 
-MIT. I built it as the brain for my own assistant and have been dogfooding since day one; happy to answer anything about the design, especially the "five tools, not forty" argument.
+Since 0.6 it also writes mental models: short briefings (priorities, working style, decisions) built from the agent's own records, where every claim cites a file and line and a claim that cites nothing is dropped.
+
+What it is not: not hosted, not multi-user. The eval is one vault and one set of model-written questions, not a public benchmark. Mental models call the Anthropic API with your own key by default. The Windows installer is the newest path, and vector search does not run there yet.
+
+MIT. I built it as the brain for my own assistant and use it every day. Happy to answer anything about the design, especially "five tools, not forty" and when local vectors are worth their memory.

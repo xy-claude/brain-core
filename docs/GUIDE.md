@@ -177,7 +177,7 @@ Every miss that gets repaired is a miss that does not happen again, and the repa
 | Exact things: names, ports, versions, error text | Strong: `port 5432` finds the record that says 5432 | Weaker: returns anything about ports or databases |
 | Different wording with no shared words | Misses unless the record has search keys | Strong: "car" finds "vehicle" with nothing extra saved |
 | A value that changed | The new value ranks first and the old one is marked `superseded` | Old and new look almost identical, so the old one can come back first |
-| Speed | About 45 ms a search | About 2 s on the self-hosted store measured here |
+| Speed | About 105 ms a search on a 7,200-record vault | About 2 s on the self-hosted store measured here |
 | What you run | One SQLite file, rebuilt from the vault | An embedding model and a vector store (about 2 GB for the self-hosted one measured here) |
 | Why a result came back | You can see it: these words matched | Hard to say: the numbers were close |
 | Large piles of text nobody wrote keys for | Weaker: it only knows the words on the page | Strong: the job it was built for |
@@ -187,7 +187,7 @@ Every miss that gets repaired is a miss that does not happen again, and the repa
 - A small static embedding model blended into the ranking found 113 of 143 against 110 for keywords alone: seven questions fixed and four broken, a tie. That is one small model and one way of combining the two, not a verdict on vector search.
 - That blend returned a changed value ahead of its replacement. For a memory, serving the old value is the worst kind of error.
 - Search keys closed the wording gap instead: reworded questions went from 13 of 75 found to 51 of 75, at no cost at query time.
-- Hindsight, a self-hosted vector memory, found the same 50 of 75 on the recall path at about 2 s a query against about 45 ms. brain-core dropped it in 0.23.0.
+- Hindsight, a self-hosted vector memory, found the same 50 of 75 on the recall path at about 2 s a query against about 45 ms for keywords then (about 105 ms today, on a vault grown to 7,200 records). brain-core dropped it in 0.23.0.
 - A keyword index needs nothing installed or kept alive, so the plain install takes about a minute and the index can be deleted and rebuilt from the files (the event log and tool metrics, which only `brain.db` keeps, are lost; `brain doctor` counts them).
 
 The limit is real: about a third of reworded questions still miss, and a vector database is the better tool for a large body of documents nobody has written keys for. Local vectors (`--vectors`) add an optional second search by meaning beside the keyword index for anyone who wants one. The full table and method are in [Does it work?](EVALS.md)
