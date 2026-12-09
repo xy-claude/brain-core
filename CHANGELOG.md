@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.23.9] - 2026-12-10
+
 ### Changed
 - **`brain update --apply` waits out PyPI's lag after a release.** For some minutes after a release, the copy of PyPI's index that uv installs from can still lack it. Before, `--apply` stopped and asked you to try again. Now it asks again or installs again a minute apart, for up to ten minutes, saying each time what it is waiting for. This covers the index check before the install, uv's "no version of brain-core-mcp" error on a pinned install, and an unpinned install that kept the old version. A dry run still asks once.
 
