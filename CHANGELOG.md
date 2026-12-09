@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+### Added
+- **The memory page links to brain-core on GitHub:** a GitHub icon at the right end of the sidebar's title row opens the repository in a new tab.
+
 ## [0.23.5] - 2026-12-07
 
 ### Added

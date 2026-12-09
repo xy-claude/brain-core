@@ -341,6 +341,16 @@ def test_viewer_has_update_button_not_share() -> None:
     assert "update" not in payload(render_memory_page(MemoryGraph([], []), "t"))
 
 
+def test_sidebar_links_the_repo() -> None:
+    js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
+    # beside the title, at the right end of the sidebar's top row; a viewer re-sync drops it
+    assert (
+        'children:Xe.title}),(0,O.jsx)("a",{className:"gc-repo",'
+        'href:"https://github.com/xy-claude/brain-core",target:"_blank",rel:"noopener noreferrer",'
+    ) in js
+    assert ".gc-repo { display:flex;" in js
+
+
 def test_page_is_dark_only() -> None:
     js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
     assert "function rS(){return[!0]}" in js and 't?"Light":"Dark"' not in js  # no toggle
