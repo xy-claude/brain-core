@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.23.8] - 2026-12-10
+
 ### Removed
 - **The memory page's unused SVG download code,** left in the page when 0.23.3 removed the download: each page is 3 KB smaller.
 
