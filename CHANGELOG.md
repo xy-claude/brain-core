@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+### Fixed
+- **The memory page no longer logs an error when it opens.** It tried to load a logo for the SVG download, which 0.23.3 removed, and a page opened from a file cannot load one.
+
 ## [0.23.6] - 2026-12-10
 
 ### Added

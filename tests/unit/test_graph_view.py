@@ -351,6 +351,12 @@ def test_sidebar_links_the_repo() -> None:
     assert ".gc-repo { display:flex;" in js
 
 
+def test_page_fetches_no_logo() -> None:
+    js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
+    # the logo was for the SVG export 0.23.3 removed; from file:// its fetch is a console error
+    assert 'return Mh("/logo.png").then(' not in js
+
+
 def test_page_is_dark_only() -> None:
     js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
     assert "function rS(){return[!0]}" in js and 't?"Light":"Dark"' not in js  # no toggle
