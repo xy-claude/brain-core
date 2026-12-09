@@ -9,6 +9,7 @@ import re
 import struct
 import sys
 from collections import Counter
+from datetime import date
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from brain_core import Agent, __version__
+from brain_core import Agent, __version__, update
 from brain_core.cli.main import app
 from brain_core.embed import FakeEmbedder
 from brain_core.graph_view import (
@@ -399,6 +400,56 @@ def test_update_button_from_daily_check(tmp_path: Path) -> None:
     assert update_button(tmp_path)["command"] == "brain update", "not a version: no claim"
     (tmp_path / "update.json").write_text("[1]")
     assert update_button(tmp_path)["command"] == "brain update", "a damaged file is no update"
+
+
+def _next(version: str) -> str:
+    *head, last = version.split(".")
+    return ".".join([*head, str(int(last) + 1)])
+
+
+def test_restart_button_when_a_newer_install_is_on_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `brain update` replaced the code under a running server: it needs a restart, not an update
+    newer = _next(__version__)
+    monkeypatch.setattr(update, "installed", lambda: newer)
+    (tmp_path / "update.json").write_text(json.dumps({"checked": "2026-12-10", "latest": newer}))
+    b = update_button(tmp_path)
+    assert (b["newer"], b["label"], b["command"]) == (newer, f"Restart to run {newer}", "")
+    assert f"written by brain-core {__version__}; {newer} is installed" in b["title"]
+    assert "Restart Claude Code and the Claude desktop app" in b["title"]
+    newest = _next(newer)  # a release newer than the install still asks for the update first
+    (tmp_path / "update.json").write_text(json.dumps({"checked": "2026-12-10", "latest": newest}))
+    assert update_button(tmp_path)["label"] == f"Update to {newest}"
+    monkeypatch.setattr(update, "installed", lambda: "")  # no install found: the running one
+    assert update_button(tmp_path)["label"] == f"Update to {newest}"
+
+
+def test_page_asks_pypi_when_the_check_is_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg, data = two_facts(tmp_path)
+    newer, asked = _next(__version__), list[float]()
+
+    def latest(timeout: float = 5.0) -> str:
+        asked.append(timeout)
+        return newer
+
+    monkeypatch.setattr(update, "latest", latest)
+    (data / "update.json").write_text(json.dumps({"checked": "2026-12-01", "latest": __version__}))
+    with Agent.from_config(cfg) as agent:
+        path, _graph = write_memory_page(agent)
+    assert len(asked) == 1 and asked[0] < 5  # a short wait: a session end runs this
+    assert payload(path.read_text())["update"]["label"] == f"Update to {newer}"
+    assert update.remembered(data) == (newer, date.today().isoformat())
+    with Agent.from_config(cfg) as agent:  # checked today: not again
+        write_memory_page(agent)
+    assert len(asked) == 1
+    (data / "update.json").write_text(json.dumps({"checked": "2026-12-01", "latest": __version__}))
+    cfg.write_text(cfg.read_text() + "cron: {update_check: false}\n")
+    with Agent.from_config(cfg) as agent:  # switched off: never asks
+        write_memory_page(agent)
+    assert len(asked) == 1 and update.remembered(data)[1] == "2026-12-01"
 
 
 def two_facts(tmp_path: Path) -> tuple[Path, Path]:

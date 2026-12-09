@@ -16,6 +16,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
+from datetime import date
 from importlib.resources import files
 from itertools import pairwise
 from pathlib import Path
@@ -255,6 +256,8 @@ def _nearest(
     return out, ""
 
 
+PAGE_CHECK_TIMEOUT = 2.0  # seconds per PyPI request when the page refreshes a stale check
+
 # the update button (update_button): dim while disabled, and when a newer release is out a light
 # circles its border once in 4.5 s. The blur sits on a child so it runs after the ring's mask
 # (filter comes before mask on one box); !important wins over the inline hover opacity and cursor
@@ -359,20 +362,28 @@ def write_memory_page(agent: Agent) -> tuple[Path, MemoryGraph]:
     path = page_path(agent)
     # named for the folder that holds brain/; an agent built without a brain.yaml has only its name
     owner = agent.project_dir.name if agent.config_path is not None else agent.name
+    today = date.today()
+    if agent.config.cron.update_check and update.remembered(agent.data_dir)[1] != str(today):
+        # a session end writes this page: a short wait, and a failed ask keeps the last answer
+        update.check(agent.data_dir, today, timeout=PAGE_CHECK_TIMEOUT)
     page = render_memory_page(graph, f"{owner}'s Brain", update_button(agent.data_dir))
     path.write_text(page, encoding="utf-8")
     return path, graph
 
 
 def update_button(data_dir: Path) -> dict[str, str]:
-    """The page's update button, from what ``brain daily`` last saw on PyPI: the page sends no
-    request. A page opened from a file cannot run a command, so a click copies the one to run;
-    an empty ``command`` disables the button, and a ``newer`` one makes its border glow."""
+    """The page's update button, from what PyPI last said (``update.json``) and the version
+    installed on disk: the page sends no request. A page opened from a file cannot run a
+    command, so a click copies the one to run; an empty ``command`` disables the button, and a
+    ``newer`` one makes its border glow. A newer install than the running code (a server that
+    `brain update` replaced the code under) glows with nothing to copy: it needs a restart."""
     from brain_core import __version__  # here, not at the top: the package imports this module
 
     latest, checked = update.remembered(data_dir)
     on = f" on {checked}" if checked else ""
-    if update._key(latest) > update._key(__version__):
+    disk = update.installed()
+    have = disk if update._key(disk) > update._key(__version__) else __version__
+    if update._key(latest) > update._key(have):
         command = f"{update.UPGRADE} --apply"
         return {
             "newer": latest,
@@ -380,6 +391,14 @@ def update_button(data_dir: Path) -> dict[str, str]:
             "command": command,
             "title": f"This page was written by brain-core {__version__}; PyPI had {latest}{on}. "
             f"Click to copy `{command}`, then run it in a terminal.",
+        }
+    if have != __version__:  # installed already, not yet running: glowing, nothing to copy
+        return {
+            "newer": have,
+            "label": f"Restart to run {have}",
+            "command": "",
+            "title": f"This page was written by brain-core {__version__}; {have} is installed. "
+            "Restart Claude Code and the Claude desktop app to run it.",
         }
     if update._key(latest):  # up to date: nothing to copy, so the page disables the button
         return {

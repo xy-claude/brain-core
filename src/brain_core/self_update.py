@@ -76,6 +76,7 @@ class Plan:
     brain: Path | None = None
     lagging: bool = False  # refused only because the index uv installs from lags the release
     waited: int = 0  # LAG_WAITs spent before the plan: the install gets the rest of LAG_TRIES
+    seen: str = ""  # the newest version PyPI's answers named, '' when it could not be asked
 
 
 def read_receipt(path: Path) -> Receipt:
@@ -269,7 +270,7 @@ def plan_here(retry: bool = False) -> Plan:
         summary, listed = update.answers()
         newest = update.newest(summary, listed)
         p = plan(newest, tool_dir(), Path(sys.prefix), processes(), os.getpid(), listed)
-        p.waited = attempt - 1
+        p.waited, p.seen = attempt - 1, newest or ""
         if not (retry and p.lagging) or attempt == LAG_TRIES:
             return p
         _wait_for(f"the index uv installs from to list brain-core {newest}", attempt)

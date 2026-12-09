@@ -1,10 +1,12 @@
 """Tell the user when a newer brain-core is on PyPI. Nothing is ever installed from here:
 ``brain update`` (self_update.py) installs, when a person runs it.
 
-``brain daily`` asks PyPI once a day and keeps the answer in ``data/update.json``. The brief,
-``brain doctor``, ``brain_status`` and the memory page's update button read that file, so they
-never touch the network.
-``cron.update_check: false`` in ``brain.yaml`` stops the request.
+``brain daily`` asks PyPI once a day and keeps the answer in ``data/update.json``; so does
+``brain update`` for the agent of the folder it runs in. The brief, ``brain doctor`` and
+``brain_status`` read that file and never touch the network. Writing the memory page asks
+PyPI first when the file was not checked today, so a release of this morning reaches the
+page's button the same day (the page itself, opened from a file, sends no request).
+``cron.update_check: false`` in ``brain.yaml`` stops both requests.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import re
 import urllib.error
 import urllib.request
 from datetime import date
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -82,13 +85,28 @@ def _index(timeout: float) -> str | None:
     return max(versions, key=_key) if versions else None
 
 
-def check(data_dir: Path, today: date) -> str | None:
+def check(data_dir: Path, today: date, timeout: float = 5.0) -> str | None:
     """Ask PyPI and remember the answer. A failed request leaves the last answer in place."""
-    found = latest()
+    found = latest(timeout)
     if found:
-        body = {"checked": today.isoformat(), "latest": found}
-        (data_dir / FILE).write_text(json.dumps(body) + "\n", encoding="utf-8")
+        remember(data_dir, found, today)
     return found
+
+
+def remember(data_dir: Path, found: str, today: date) -> None:
+    """Keep ``found`` as the newest version PyPI had on ``today``."""
+    body = {"checked": today.isoformat(), "latest": found}
+    (data_dir / FILE).write_text(json.dumps(body) + "\n", encoding="utf-8")
+
+
+def installed() -> str:
+    """The brain-core version installed on disk now, '' when none is found. A process that
+    `brain update` replaced the code under still runs its own ``__version__``: newer here means
+    it needs a restart (the metadata is read afresh, so it sees the new install)."""
+    try:
+        return metadata.version("brain-core-mcp")
+    except metadata.PackageNotFoundError:
+        return ""
 
 
 def remembered(data_dir: Path) -> tuple[str, str]:

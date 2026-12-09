@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,8 @@ def _nothing_outside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BRAIN_EMBED_HOME", str(tmp_path / "embed"))  # never the shared worker
     monkeypatch.setattr(self_update, "run", Fake({}))
     monkeypatch.setattr(self_update, "wait", _no_wait)
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)  # never a real agent's update.json
+    monkeypatch.chdir(tmp_path)
 
 
 def tool(tmp_path: Path, receipt: str) -> tuple[Path, Path]:
@@ -326,6 +329,24 @@ def test_apply_stops_retrying_after_lag_tries(
     lines, ok = self_update.apply(plan_for(tmp_path))
     assert not ok and lines[0] == "ERROR: the install exited 1"
     assert fake.installs == self_update.LAG_TRIES and len(waits) == self_update.LAG_TRIES - 1
+
+
+def test_update_saves_what_pypi_said_for_the_agent_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools, env = tool(tmp_path, PINNED)
+    monkeypatch.setattr(
+        self_update, "run", Fake({"tool dir": (0, f"{tools}\n", ""), PS: (0, "", "")})
+    )
+    monkeypatch.setattr(sys, "prefix", str(env))
+    monkeypatch.setattr(update, "answers", lambda timeout=5.0: (NEWER, NEWER))
+    project = tmp_path / "project"
+    (project / "brain" / "data").mkdir(parents=True)
+    (project / "brain" / "brain.yaml").write_text("name: T\n")
+    monkeypatch.chdir(project)
+    r = CliRunner().invoke(app, ["update"])  # a dry run asks PyPI too: the page learns it
+    assert r.exit_code == 0, r.output
+    assert update.remembered(project / "brain" / "data") == (NEWER, date.today().isoformat())
 
 
 def test_up_to_date_installs_nothing(tmp_path: Path) -> None:

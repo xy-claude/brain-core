@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import re
@@ -1383,6 +1384,25 @@ def move_cmd(
     typer.echo("\n".join(lines))
 
 
+def _remember_pypi(version: str) -> None:
+    """Keep PyPI's answer in update.json of the agent this folder belongs to, as `brain daily`
+    would, so its memory page knows of the release. No agent here: nothing is kept."""
+    from datetime import date
+
+    from brain_core import update
+    from brain_core.agent import _resolve_dir
+    from brain_core.config import BrainConfig
+
+    cfg = find_config(Path()) if version else None
+    if cfg is None:
+        return
+    with contextlib.suppress(Exception):  # a courtesy to the page: it never stops an update
+        cfg = cfg.resolve()
+        data = _resolve_dir(cfg.parent, BrainConfig.from_yaml(cfg).workspace.data_dir)
+        if data.is_dir():  # an agent that never ran has no data folder: none is made for this
+            update.remember(data, version, date.today())
+
+
 @app.command("update")
 def update_cmd(
     apply: Annotated[
@@ -1397,6 +1417,7 @@ def update_cmd(
     from brain_core import self_update
 
     plan = self_update.plan_here(retry=apply)
+    _remember_pypi(plan.seen)
     if plan.refusal:
         typer.echo(f"refused: {plan.refusal}", err=True)
         raise typer.Exit(code=1)
