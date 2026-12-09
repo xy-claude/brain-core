@@ -57,10 +57,22 @@ class Fake:
         raise AssertionError(f"a command no test expects: {line}")
 
 
+class Waits(list[float]):
+    """Stands in for ``self_update.wait``: records each wait instead of sleeping."""
+
+    def __call__(self, seconds: float) -> None:
+        self.append(seconds)
+
+
+def _no_wait(seconds: float) -> None:
+    raise AssertionError(f"a {seconds} s wait no test expects")
+
+
 @pytest.fixture(autouse=True)
 def _nothing_outside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BRAIN_EMBED_HOME", str(tmp_path / "embed"))  # never the shared worker
     monkeypatch.setattr(self_update, "run", Fake({}))
+    monkeypatch.setattr(self_update, "wait", _no_wait)
 
 
 def tool(tmp_path: Path, receipt: str) -> tuple[Path, Path]:
@@ -212,8 +224,108 @@ def test_the_cli_plans_from_both_answers(tmp_path: Path, monkeypatch: pytest.Mon
     )
     monkeypatch.setattr(sys, "prefix", str(env))
     monkeypatch.setattr(update, "answers", lambda timeout=5.0: (NEWER, __version__))
+    r = CliRunner().invoke(app, ["update"])  # a dry run asks once: no wait
+    assert r.exit_code == 1 and "again in a few minutes" in r.output
+
+
+def test_apply_asks_again_while_the_index_lags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools, env = tool(tmp_path, PINNED)
+    fake = answers()
+    fake.answers |= {"tool dir": (0, f"{tools}\n", ""), PS: (0, "", "")}
+    monkeypatch.setattr(self_update, "run", fake)
+    monkeypatch.setattr(sys, "prefix", str(env))
+    asked = iter([(NEWER, __version__), (NEWER, __version__), (NEWER, NEWER)])
+    monkeypatch.setattr(update, "answers", lambda timeout=5.0: next(asked))
+    monkeypatch.setattr(self_update, "wait", waits := Waits())
+    r = CliRunner().invoke(app, ["update", "--apply"])
+    assert r.exit_code == 0, r.output
+    assert waits == [self_update.LAG_WAIT] * 2 and f"installed brain-core {NEWER}" in r.output
+    assert "asking again in 60 s (1 of 9)" in r.output
+
+
+def test_apply_gives_up_when_the_index_keeps_lagging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools, env = tool(tmp_path, PINNED)
+    fake = Fake({"tool dir": (0, f"{tools}\n", ""), PS: (0, "", "")})
+    monkeypatch.setattr(self_update, "run", fake)
+    monkeypatch.setattr(sys, "prefix", str(env))
+    monkeypatch.setattr(update, "answers", lambda timeout=5.0: (NEWER, __version__))
+    monkeypatch.setattr(self_update, "wait", waits := Waits())
     r = CliRunner().invoke(app, ["update", "--apply"])
     assert r.exit_code == 1 and "again in a few minutes" in r.output
+    assert len(waits) == self_update.LAG_TRIES - 1
+    assert not [c for c in fake.calls if c[:3] == ["uv", "tool", "install"]]
+
+
+class Install:
+    """uv tool install that cannot see the release ``lags`` times, then installs it; ``brain
+    version`` says what was installed last."""
+
+    def __init__(self, lags: int, pinned: bool = True) -> None:
+        self.lags, self.pinned, self.installs, self.version = lags, pinned, 0, __version__
+
+    def __call__(self, cmd: Sequence[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        if list(cmd[:3]) == ["uv", "tool", "install"]:
+            self.installs += 1
+            if self.installs > self.lags:
+                self.version = NEWER
+            elif self.pinned:  # wrapped as uv wraps it at the terminal's width
+                err = (
+                    "  x No solution found when resolving dependencies:\n  ╰─▶ Because there is"
+                    f" no version of\n      brain-core-mcp[vectors]=={NEWER} and you require "
+                    f"brain-core-mcp[vectors]=={NEWER}, we\n      can conclude that your "
+                    "requirements are unsatisfiable.\n"
+                )
+                return subprocess.CompletedProcess(list(cmd), 1, "", err)
+            return subprocess.CompletedProcess(list(cmd), 0, "", "")
+        if cmd[-1] == "version":
+            return subprocess.CompletedProcess(list(cmd), 0, f"{self.version}\n", "")
+        return subprocess.CompletedProcess(list(cmd), 0, "", "")  # the import check
+
+
+@pytest.mark.parametrize("pinned", [True, False])
+def test_apply_installs_again_while_uv_cannot_see_the_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: bool
+) -> None:
+    # pinned: uv fails with "no version of"; unpinned: uv keeps the old version and exits 0
+    monkeypatch.setattr(self_update, "run", fake := Install(lags=2, pinned=pinned))
+    monkeypatch.setattr(self_update, "wait", waits := Waits())
+    lines, ok = self_update.apply(plan_for(tmp_path, PINNED if pinned else UNPINNED_WITH))
+    assert ok, lines
+    assert fake.installs == 3 and waits == [self_update.LAG_WAIT] * 2
+
+
+def test_the_waits_before_and_during_the_install_share_one_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools, env = tool(tmp_path, PINNED)
+    install, rest = Install(lags=99), Fake({"tool dir": (0, f"{tools}\n", ""), PS: (0, "", "")})
+
+    def run(cmd: Sequence[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        return (install if list(cmd[:3]) == ["uv", "tool", "install"] else rest)(cmd, **kw)
+
+    monkeypatch.setattr(self_update, "run", run)
+    monkeypatch.setattr(sys, "prefix", str(env))
+    asked = iter([(NEWER, __version__)] * 3 + [(NEWER, NEWER)] * 99)  # listed at the 4th ask
+    monkeypatch.setattr(update, "answers", lambda timeout=5.0: next(asked))
+    monkeypatch.setattr(self_update, "wait", waits := Waits())
+    r = CliRunner().invoke(app, ["update", "--apply"])
+    assert r.exit_code == 1 and "ERROR: the install exited 1" in r.output
+    assert len(waits) == self_update.LAG_TRIES - 1  # ten minutes in all, not ten and ten
+    assert install.installs == self_update.LAG_TRIES - 3
+
+
+def test_apply_stops_retrying_after_lag_tries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(self_update, "run", fake := Install(lags=99))
+    monkeypatch.setattr(self_update, "wait", waits := Waits())
+    lines, ok = self_update.apply(plan_for(tmp_path))
+    assert not ok and lines[0] == "ERROR: the install exited 1"
+    assert fake.installs == self_update.LAG_TRIES and len(waits) == self_update.LAG_TRIES - 1
 
 
 def test_up_to_date_installs_nothing(tmp_path: Path) -> None:
@@ -283,10 +395,11 @@ def test_a_failed_install_checks_nothing_more(
     lines, ok = self_update.apply(plan_for(tmp_path))
     assert not ok and lines[0] == "ERROR: the install exited 2" and len(fake.calls) == 1
     fake = answers()
-    fake.answers["brain version"] = (0, f"{__version__}\n", "")
+    # a version that is neither: no lag to wait out (still the old one is, below)
+    fake.answers["brain version"] = (0, "0.0.1\n", "")
     monkeypatch.setattr(self_update, "run", fake)
     lines, ok = self_update.apply(plan_for(tmp_path / "old"))
-    assert not ok and lines[0] == f"ERROR: `brain version` says {__version__}, not {NEWER}"
+    assert not ok and lines[0] == f"ERROR: `brain version` says 0.0.1, not {NEWER}"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the embed worker needs Unix sockets")

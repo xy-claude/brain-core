@@ -1392,10 +1392,11 @@ def update_cmd(
     """Move brain-core to the newest release on PyPI, installed the way it was: its extras, what
     was installed with it, its Python, and a pin moved to the new version; never --force. Prints
     the uv command; --apply runs it, checks the new version and the extras' imports, and stops
-    the embed worker. Refused while another install of brain-core runs."""
+    the embed worker. With --apply, a release PyPI's copies do not show uv yet is waited for, a
+    minute at a time, for up to ten minutes. Refused while another install of brain-core runs."""
     from brain_core import self_update
 
-    plan = self_update.plan_here()
+    plan = self_update.plan_here(retry=apply)
     if plan.refusal:
         typer.echo(f"refused: {plan.refusal}", err=True)
         raise typer.Exit(code=1)

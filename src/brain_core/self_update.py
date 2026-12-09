@@ -26,6 +26,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -49,6 +50,9 @@ _UPDATE = re.compile(r"\bbrain(?:-core-mcp)?(?:\.exe)?\"?\s+update\b.*\s--apply\
 _SERVE = re.compile(r"\bbrain(?:-core-mcp)?(?:\.exe)?\"?\s+serve\b")
 
 run = subprocess.run  # every outside command goes through here; the tests replace it
+wait = time.sleep  # every wait for PyPI goes through here; the tests replace it
+# PyPI serves its index copies with max-age=600: ten asks a minute apart outlast a release's lag
+LAG_WAIT, LAG_TRIES = 60, 10
 
 
 @dataclass
@@ -70,6 +74,8 @@ class Plan:
     checks: tuple[str, ...] = ()
     python: Path | None = None  # the tool's own interpreter
     brain: Path | None = None
+    lagging: bool = False  # refused only because the index uv installs from lags the release
+    waited: int = 0  # LAG_WAITs spent before the plan: the install gets the rest of LAG_TRIES
 
 
 def read_receipt(path: Path) -> Receipt:
@@ -216,6 +222,7 @@ def plan(
         return p
     if listed is not None and update._key(listed) < update._key(latest):
         # uv installs from the index: it would answer "no version of brain-core-mcp==<latest>"
+        p.lagging = True
         return refuse(
             f"brain-core {latest} is on PyPI, but the package index uv installs from lists "
             f"{listed} so far (PyPI's copies lag a release by some minutes): nothing was "
@@ -254,34 +261,79 @@ def plan(
     return p
 
 
-def plan_here() -> Plan:
-    """``plan`` from this machine: uv, the process list and PyPI asked now."""
-    summary, listed = update.answers()
-    newest = update.newest(summary, listed)
-    return plan(newest, tool_dir(), Path(sys.prefix), processes(), os.getpid(), listed)
+def plan_here(retry: bool = False) -> Plan:
+    """``plan`` from this machine: uv, the process list and PyPI asked now. With ``retry``, a
+    release the index uv installs from does not list yet is asked about again, a minute apart,
+    up to LAG_TRIES times in all: ``apply`` gets what is left of them."""
+    for attempt in range(1, LAG_TRIES + 1):
+        summary, listed = update.answers()
+        newest = update.newest(summary, listed)
+        p = plan(newest, tool_dir(), Path(sys.prefix), processes(), os.getpid(), listed)
+        p.waited = attempt - 1
+        if not (retry and p.lagging) or attempt == LAG_TRIES:
+            return p
+        _wait_for(f"the index uv installs from to list brain-core {newest}", attempt)
+    raise AssertionError("unreachable: the last attempt returns")
+
+
+def _wait_for(what: str, attempt: int) -> None:
+    print(
+        f"waiting for {what} (PyPI's copies lag a release by some minutes): asking again in "
+        f"{LAG_WAIT} s ({attempt} of {LAG_TRIES - 1})",
+        file=sys.stderr,
+        flush=True,
+    )
+    wait(LAG_WAIT)
+
+
+def _unlisted(err: str, version: str) -> bool:
+    """uv's answer for a release its copy of the index does not list yet; uv wraps the text."""
+    pattern = rf"no version of {PACKAGE}(?:\[[^\]]*\])?=={re.escape(version)}(?![\w.])"
+    return re.search(pattern, " ".join(err.split())) is not None
+
+
+def _install(p: Plan) -> tuple[str, bool]:
+    """Run the install and read the version it left: what went wrong, if anything, and whether
+    that was uv not seeing the release yet (pinned: "no version of"; unpinned: the old one)."""
+    # uv writes UTF-8 (╰─▶) to a pipe: the locale's codec could fail on it on Windows
+    done = run(
+        p.command,
+        stdin=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    sys.stderr.write(done.stderr or "")  # uv's own report, printed once it is done
+    if done.returncode:
+        return f"the install exited {done.returncode}", _unlisted(done.stderr or "", p.new)
+    said = run([str(p.brain), "version"], capture_output=True, text=True, timeout=120)
+    if (got := said.stdout.strip()) != p.new:
+        # shortcut: a version range that excludes the new release also keeps the old one and
+        # waits out LAG_TRIES before it fails; tell the two apart if such ranges show up
+        return f"`brain version` says {got or 'nothing'}, not {p.new}", got == p.old
+    return "", False
 
 
 def apply(p: Plan) -> tuple[list[str], bool]:
     """Install, then check the result from outside this process (it still runs the old code).
-    Lines to print and whether everything held."""
+    While uv cannot see the release yet, install again a minute apart, up to LAG_TRIES times
+    counted with the waits ``plan_here`` spent. Lines to print and whether everything held."""
     # shortcut: on Windows uv must replace a brain.exe that may be running; not witnessed there
     why = ""
     try:
-        if (done := run(p.command, stdin=subprocess.DEVNULL)).returncode:
-            why = f"the install exited {done.returncode}"
-        else:
-            said = run([str(p.brain), "version"], capture_output=True, text=True, timeout=120)
-            if (got := said.stdout.strip()) != p.new:
-                why = f"`brain version` says {got or 'nothing'}, not {p.new}"
-            elif p.checks:
-                imports = "import " + ", ".join(p.checks)
-                # torch takes seconds to import cold
-                found = run(
-                    [str(p.python), "-c", imports], capture_output=True, text=True, timeout=600
-                )
-                if found.returncode:
-                    err = (found.stderr.strip().splitlines() or ["no error text"])[-1]
-                    why = f"{', '.join(p.checks)} do not all import: {err}"
+        for attempt in range(p.waited + 1, LAG_TRIES + 1):
+            why, lagging = _install(p)
+            if not lagging or attempt == LAG_TRIES:
+                break
+            _wait_for(f"uv to see brain-core {p.new}", attempt)
+        if not why and p.checks:
+            imports = "import " + ", ".join(p.checks)
+            # torch takes seconds to import cold
+            found = run([str(p.python), "-c", imports], capture_output=True, text=True, timeout=600)
+            if found.returncode:
+                err = (found.stderr.strip().splitlines() or ["no error text"])[-1]
+                why = f"{', '.join(p.checks)} do not all import: {err}"
     except (OSError, subprocess.SubprocessError) as e:
         why = f"{type(e).__name__}: {e}"
     # also after a failure: a worker that started mid-install runs broken code until it stops
