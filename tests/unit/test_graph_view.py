@@ -353,8 +353,9 @@ def test_sidebar_links_the_repo() -> None:
 
 def test_page_fetches_no_logo() -> None:
     js = files("brain_core.viewer").joinpath("constellation.js").read_text(encoding="utf-8")
-    # the logo was for the SVG export 0.23.3 removed; from file:// its fetch is a console error
-    assert 'return Mh("/logo.png").then(' not in js
+    # the logo was for the SVG export 0.23.3 removed; from file:// its fetch is a console error.
+    # The export code went with it: a viewer re-sync brings both back
+    assert "logo.png" not in js and "hindsight-constellation.svg" not in js
 
 
 def test_page_is_dark_only() -> None:
