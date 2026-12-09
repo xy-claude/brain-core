@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.23.10] - 2026-12-10
+
 ### Fixed
 - **The memory page's update button knows about a release on the day it comes out.** Before, it knew only what the last `brain daily` check saw, once a day at 06:07, so a release made later in the day stayed dark until the next morning. Now, when today's check is missing, writing the page asks PyPI first. That is at most once a day, waits at most 2 seconds per request, and keeps the last answer when PyPI cannot be reached. `cron.update_check: false` still stops the request.
 - **The button asks for a restart, not an update, when the update is already installed.** A `brain` server keeps running the code it started with after `brain update` replaces it. Its page used to show that older version as current, and would have told you to update. It now glows "Restart to run X", with nothing to copy, until Claude Code and the desktop app are restarted.
