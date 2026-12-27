@@ -10,7 +10,7 @@ uv present · gh present · gitleaks present · node present · claude present
 == 4/8 brain-core
 Installed 1 executable: brain
 == 5/8 Agent Atlas at ~/Agents/Atlas
-Agent 'Atlas' written to ~/Agents/Atlas: 32 files
+Agent 'Atlas' written to ~/Agents/Atlas: 33 files
   memory: vault/ · data/brain.db · Hindsight bank atlas-brain
 == 6/8 Hindsight (vector store, provider claude-code)
 hindsight on :8888: healthy

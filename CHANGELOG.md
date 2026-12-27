@@ -4,6 +4,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com). Ver
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-28
+
 ### Added
 - **The memory works in other harnesses.** `install.sh --for codex,cursor` (Windows: `-For`) connects an agent to Codex, Cursor, Antigravity, Gemini CLI, VS Code, Windsurf and about twenty more, with [`add-mcp`](https://github.com/neon-solutions/add-mcp) (Neon, Apache-2.0) at a fixed version. A `brain` server a harness already has is left alone. Claude Code is installed only when `claude-code` is in the list. The installers are read from `main`, so this works with 0.23.10 too. The README lists every harness and how far each was checked.
 - **`brain init` writes `AGENTS.md`,** the memory protocol for harnesses that do not read `CLAUDE.md`. An agent made before gets it from the install line with `--for`.

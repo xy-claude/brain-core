@@ -13,7 +13,7 @@ Honest table, as of 12 November 2026 (brain-core 0.5.1), from each project's own
 | A search that finds nothing good | the reply says `weak_match`; the agent retries and teaches the memory the question | not documented | not documented | n/a |
 | Session start/end | one tool call each, cron-written daily brief | automatic context injection | none | none |
 | Source capture (URLs, PDFs, repos) | `brain_distill` into an immutable `raw/` folder | no | no | no |
-| Scaffolds the agent (rules, skills, hooks) | `brain init`, 32 files | no (plugin only) | no | no |
+| Scaffolds the agent (rules, skills, hooks) | `brain init`, 33 files | no (plugin only) | no | no |
 | Vector search | optional: local vectors (`--vectors`, Qwen3-Embedding-0.6B), a second search beside the keywords | Chroma | Qdrant | none |
 | Works for agents other than Claude Code | yes: `--for codex,cursor` and [others](../README.md#works-with), any local MCP client, and a Python library. The hooks are Claude Code only | Claude Code plugin | any MCP client | Claude Code |
 | Published eval | a regression set in CI, and 143 questions on a real vault, labelled by a model, with the misses reported (README) | no | no | no |

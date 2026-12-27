@@ -14,7 +14,7 @@
 <text x="24" y="254" fill="#fbbf24" xml:space="preserve">== 4/8 brain-core</text>
 <text x="24" y="276" fill="#e2e8f0" xml:space="preserve">Installed 1 executable: brain</text>
 <text x="24" y="298" fill="#fbbf24" xml:space="preserve">== 5/8 Agent Atlas at ~/Agents/Atlas</text>
-<text x="24" y="320" fill="#e2e8f0" xml:space="preserve">Agent &#x27;Atlas&#x27; written to ~/Agents/Atlas: 32 files</text>
+<text x="24" y="320" fill="#e2e8f0" xml:space="preserve">Agent &#x27;Atlas&#x27; written to ~/Agents/Atlas: 33 files</text>
 <text x="24" y="342" fill="#e2e8f0" xml:space="preserve">  memory: brain/vault/ · brain/data/brain.db</text>
 <text x="24" y="364" fill="#fbbf24" xml:space="preserve">== 6/8 Search by words and search keys</text>
 <text x="24" y="386" fill="#e2e8f0" xml:space="preserve">(by meaning: --vectors for local vectors)</text>

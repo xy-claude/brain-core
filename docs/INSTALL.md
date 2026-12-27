@@ -46,7 +46,7 @@ What it does, in order. Re-running skips what is already there, so after a failu
 == 2/8 Homebrew                      present
 == 3/8 uv, gh, gitleaks, node, Claude Code
 == 4/8 brain-core                    installed with uv tool
-== 5/8 Agent Atlas at ~/Agents/Atlas  32 files
+== 5/8 Agent Atlas at ~/Agents/Atlas  33 files
 == 6/8 Search                        by words and search keys
 == 7/8 Cron                          daily 06:07, weekly Sun 07:13
 == 8/8 Doctor                        Brain: OK
