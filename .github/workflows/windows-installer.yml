@@ -77,6 +77,31 @@ jobs:
           }
           if (-not ($out -match "Install complete: every step above finished")) { throw "the run with the removed flags did not complete" }
 
+      - name: the -For flag connects other harnesses, keeps an entry that is there, and names one it does not know
+        shell: powershell
+        run: |
+          $run = "& ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Other -User Alex -Dir '$HOME\My Agents\Other' -For"
+          $out = powershell -NoProfile -ExecutionPolicy Restricted -Command "$run codex,cursor,gemini,antigravity"
+          $out
+          foreach ($line in "codex: connected", "cursor: connected", "gemini: connected", "antigravity: connected", "Install complete: every step above finished", "connected: codex, cursor, gemini, antigravity") {
+            if (-not ($out -match [regex]::Escape($line))) { throw "missing from the -For run: $line" }
+          }
+          $dir = "$HOME\My Agents\Other"
+          $brain = (Get-Content -Raw "$dir\.cursor\mcp.json" | ConvertFrom-Json).mcpServers.brain
+          $brain | ConvertTo-Json
+          if ($brain.args[1] -ne $dir -or -not (Test-Path $brain.command)) { throw "the Cursor entry does not start this agent" }
+          Get-Content "$dir\.codex\config.toml", "$dir\AGENTS.md", "$dir\GEMINI.md"
+          if (-not (Select-String -Path "$dir\AGENTS.md" -Pattern "You are \*\*Other\*\*, working for Alex" -Quiet)) { throw "AGENTS.md has no names in it" }
+          $out = powershell -NoProfile -ExecutionPolicy Restricted -Command "$run codex,nope; 'reached the end'"
+          $out
+          foreach ($line in "codex: already connected", "nope was not connected", "Install NOT complete: 1 step(s)", "reached the end") {
+            if (-not ($out -match [regex]::Escape($line))) { throw "missing from the second -For run: $line" }
+          }
+          # one config for the whole user: another agent must not take it over
+          $out = powershell -NoProfile -ExecutionPolicy Restricted -Command "& ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Agent Third -User Alex -Dir '$HOME\My Agents\Third' -For antigravity"
+          $out
+          if (-not ($out -match "antigravity: left alone, it already has a brain server")) { throw "an entry that was there was not kept" }
+
       - name: agent, scheduled tasks and desktop entry exist
         shell: powershell
         run: |

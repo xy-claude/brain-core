@@ -13,6 +13,7 @@ import pytest
 from tests.conftest import BASH
 
 ROOT = Path(__file__).resolve().parents[2]
+AGENTS_MD = ROOT / "src" / "brain_core" / "templates" / "agent" / "AGENTS.md"
 
 
 def test_install_sh_parses_and_refuses_without_agent(tmp_path: Path) -> None:
@@ -162,6 +163,76 @@ def test_a_second_install_sh_run_updates_brain_core_the_way_brain_update_does(
     assert "brain-core left as it is" in r.stdout and "cron install" in said
     r, said = rerun(HAS_UPDATE="2")  # no `brain update` yet: uv's own upgrade, cache kept
     assert "uv tool upgrade brain-core-mcp" in said and "brain update --apply" not in said
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="install.sh is the macOS and Linux installer")
+def test_install_sh_for_connects_other_harnesses_and_keeps_an_entry_that_is_there(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
+    record = '#!/bin/sh\necho "$(basename "$0") $*" >> "$HOME/calls"\n'
+    for name in ("uv", "node", "npm"):
+        (bin_dir / name).write_text(record)
+    (bin_dir / "brain").write_text(record + '[ "$1" != init ] || mkdir -p "$4"\n')
+    (bin_dir / "uname").write_text("#!/bin/sh\necho Linux\n")
+    (bin_dir / "curl").write_text(f'#!/bin/sh\ncat "{AGENTS_MD}"\n')  # what GitHub would send
+    # add-mcp: Windsurf already has another agent's brain, no harness is called nope
+    (bin_dir / "npx").write_text(
+        record + 'case "$*" in\n'
+        '  *" list -g -a windsurf") echo "  - brain (/x/brain serve /other/agent)";;\n'
+        '  *"-a nope") echo "Unknown agent"; exit 1;;\n'
+        "esac\n"
+    )
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    calls, agent = tmp_path / "calls", tmp_path / "Agents" / "Atlas"
+
+    def run(names: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        calls.unlink(missing_ok=True)
+        r = subprocess.run(
+            [BASH, str(ROOT / "install.sh"), "--agent", "Atlas", "--user", "Alex", "--for", names],
+            env={"HOME": str(tmp_path), "PATH": f"{bin_dir}:/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+        )
+        return r, calls.read_text().splitlines()
+
+    r, said = run("codex, gemini,antigravity,windsurf,nope")
+    assert r.returncode == 0, r.stderr
+    adds = [ln for ln in said if ln.startswith("npx") and " list " not in ln]
+    entry = f"{bin_dir}/brain --args serve --args {agent} -n brain -y"
+    assert [ln.split(" ", 3)[3] for ln in adds] == [
+        f"{entry} -a codex",  # one call each: mixed, add-mcp writes them all for the whole user
+        f"{entry} -a gemini",
+        f"{entry} -g -a antigravity",
+        f"{entry} -a nope",
+    ]
+    assert "windsurf: left alone, it already has a brain server: /x/brain serve" in r.stdout
+    assert "NOT connected: nope" in r.stdout and "in: codex gemini antigravity." in r.stdout
+    assert not [ln for ln in said if ln.startswith("npm")], "Claude Code was not asked for"
+    rules = (agent / "AGENTS.md").read_text()
+    assert "You are **Atlas**, working for Alex." in rules and "$" not in rules
+    assert (agent / "GEMINI.md").read_text() == "@./AGENTS.md\n"
+    (agent / "AGENTS.md").write_text("my own rules\n")
+    r, said = run("claude-code,codex")  # Claude Code asked for, and a file of the user's own
+    # the installer also looks in /opt/homebrew/bin, where a developer's Mac has the real one
+    assert "claude present" in r.stdout or "npm install -g @anthropic-ai/claude-code" in said
+    assert (agent / "AGENTS.md").read_text() == "my own rules\n"
+    assert "AGENTS.md is yours" in r.stdout
+    r, _ = run("nope")  # nothing connected is not a success
+    assert r.returncode == 1 and "no harness was connected" in r.stdout
+
+
+def test_both_installers_know_the_same_harnesses_and_add_mcp() -> None:
+    sh, ps1 = ((ROOT / f).read_text() for f in ("install.sh", "install.ps1"))
+    sh_user = re.search(r'case "\$h" in ([a-z|-]+)\) SCOPE="-g"', sh)
+    ps_user = re.search(r'\$h -in (.+)\) \{ \$scope = @\("-g"\)', ps1)
+    assert sh_user and ps_user
+    assert sh_user[1].split("|") == re.findall(r'"([a-z-]+)"', ps_user[1])
+    assert len(set(re.findall(r"add-mcp@([\d.]+)", sh + ps1))) == 1
+    rules = AGENTS_MD.relative_to(ROOT).as_posix()  # fetched from main by this path
+    assert rules in sh and rules in ps1
 
 
 def test_no_installer_upgrades_without_the_cache() -> None:

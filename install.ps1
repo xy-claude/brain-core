@@ -1,6 +1,6 @@
 # brain-core one-line installer (Windows 10 1809+, PowerShell 5.1 or 7).
 #
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xy-claude/brain-core/main/install.ps1))) -Agent NAME [-User Alex] [-Dir C:\Agents\NAME] [-Desktop] [-ProfileDir DIR] [-Ref v0.23.10]
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xy-claude/brain-core/main/install.ps1))) -Agent NAME [-User Alex] [-Dir C:\Agents\NAME] [-Desktop] [-For codex,cursor] [-ProfileDir DIR] [-Ref v0.23.10]
 #
 # Idempotent: re-running skips what is already in place. Every step prints what it did.
 # It never asks for secrets. Two things stay yours: `claude` login and `gh auth login`.
@@ -8,6 +8,8 @@
 # Local vectors (-Vectors on macOS and Linux) do not run on Windows yet. -Lite, the default, still
 # runs. -Hindsight, -Provider, -ApiKeyEnv and -Dashboard were removed in 0.23.0: a line that has
 # them still runs, and they are ignored.
+# -For connects the agent to other harnesses (names: npx add-mcp list-agents), and leaves Claude
+# Code uninstalled unless claude-code is one of them.
 param(
   [Parameter(Mandatory = $true)][string]$Agent,
   [string]$User = "the user",
@@ -17,6 +19,7 @@ param(
   [switch]$Dashboard,  # removed
   [switch]$Vectors,  # local vectors: macOS and Linux only for now, so a note and nothing else here
   [switch]$Desktop,
+  [string[]]$For = @(),
   [string]$Provider = "",  # removed
   [string]$ApiKeyEnv = "",  # removed
   [string]$ProfileDir = "",
@@ -29,6 +32,7 @@ if (-not $Dir) { $Dir = Join-Path $HOME "Agents\$Agent" }
 foreach ($old in "Hindsight", "Provider", "ApiKeyEnv", "Dashboard") {
   if ($PSBoundParameters.ContainsKey($old)) { "-$old was removed in 0.23.0 and is ignored" }
 }
+$For = @($For -split "[,\s]+" | Where-Object { $_ })  # a list, or one quoted "codex,cursor"
 function Step($s, $color = "White") { Write-Host "`n== $s" -ForegroundColor $color }
 function Have($c) { [bool](Get-Command $c -ErrorAction SilentlyContinue) }
 function Fail-OnError { if ($LASTEXITCODE) { throw "the last step failed with exit code $LASTEXITCODE; the lines above say why" } }
@@ -171,9 +175,64 @@ if (-not $tasksOk) { $problems += "The two scheduled tasks were not created; the
 brain doctor $Dir
 if ($LASTEXITCODE) { $problems += "brain doctor reported a problem; its lines are under 6/7" }
 
+$connected = @()
+if ($For.Count) {
+  Step "+ Other harnesses (-For $($For -join ','))"
+  $raw = "https://raw.githubusercontent.com/xy-claude/brain-core/main/src/brain_core/templates/agent/AGENTS.md"
+  $brainExe = (Get-Command brain).Source
+  $agentDir = (Resolve-Path $Dir).Path
+  $utf8 = New-Object Text.UTF8Encoding $false  # Windows PowerShell's own UTF8 writes a BOM
+  # AGENTS.md is what these harnesses read in place of CLAUDE.md. brain-core up to 0.23.10 has none
+  $rules = Join-Path $agentDir "AGENTS.md"
+  if (Test-Path $rules) {
+    if (-not (Select-String -Path $rules -Pattern "brain_session" -Quiet)) { "AGENTS.md is yours and says nothing about the memory. Add these lines to it: $raw" }
+  } else {
+    try {
+      $wc = New-Object Net.WebClient
+      $wc.Encoding = $utf8
+      [IO.File]::WriteAllText($rules, $wc.DownloadString($raw).Replace('$name', $Agent).Replace('$user', $User), $utf8)
+      "wrote AGENTS.md"
+    } catch { $problems += "AGENTS.md was not written ($($_.Exception.Message)). Without it the agent does not use its memory by itself: run this line again" }
+  }
+  # npx.cmd, not npx: PowerShell would pick npx.ps1, which the Restricted policy refuses
+  if (-not (Have npx.cmd)) { $env:Path = "$env:Path;$env:ProgramFiles\nodejs" }
+  Push-Location $agentDir  # add-mcp writes a project's config into the working folder
+  $strict = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"  # 5.1 turns a native program's stderr line into an error
+  try {
+    foreach ($h in $For) {
+      if ($h -in "claude-code", "qwen", "qwen-code") { "${h}: connected through .mcp.json"; $connected += $h; continue }
+      if ($h -eq "claude-desktop") {
+        brain desktop $agentDir
+        if ($LASTEXITCODE) { $problems += "claude-desktop was not connected. Again: brain desktop `"$agentDir`"" } else { $connected += $h }
+        continue
+      }
+      if (-not (Have npx.cmd)) { $problems += "$h was not connected: it needs Node 18+ (winget install OpenJS.NodeJS.LTS). Then run this line again"; continue }
+      # npx.cmd runs in cmd.exe, which would read these as its own signs and run what follows them
+      if ("$h$brainExe$agentDir" -match '[&|<>^%]') { $problems += "$h was not connected: its name or a folder's holds one of & | < > ^ %. Use -Dir with a plain path"; continue }
+      if ($h -in "gemini", "gemini-cli" -and -not (Test-Path "GEMINI.md")) { [IO.File]::WriteAllText("$agentDir\GEMINI.md", "@./AGENTS.md`n", $utf8) }  # it reads no AGENTS.md
+      # these have one config for the whole user: an entry already there may serve another agent
+      # or every project, and add-mcp would replace it without a word
+      $scope = @()
+      if ($h -in "antigravity", "cline", "cline-vscode", "cline-cli", "fx", "goose", "hermes", "hermes-agent", "openclaw", "windsurf", "codeium", "cascade") { $scope = @("-g") }
+      # pinned: a version of add-mcp that was read and tried
+      $list = @(npx.cmd -y add-mcp@2.8.0 list @scope -a $h 2>$null) -replace "\x1b\[[0-9;]*m", ""
+      $held = @($list | ForEach-Object { if ($_ -match '^\s*- brain \((.*)\)\s*$') { $Matches[1] } })[0]
+      if ($held -eq "$brainExe serve $agentDir" -or (-not $scope.Count -and $held -eq "brain serve .")) { "${h}: already connected"; $connected += $h; continue }
+      if ($held) { "${h}: left alone, it already has a brain server: $held"; continue }
+      $out = @(npx.cmd -y add-mcp@2.8.0 $brainExe --args serve --args $agentDir -n brain -y @scope -a $h 2>&1 | ForEach-Object { "$_" })
+      if ($LASTEXITCODE) {
+        $out | Select-Object -Last 12
+        $problems += "$h was not connected; the lines above say why. The names are in: npx.cmd add-mcp list-agents"
+      } else { "${h}: connected"; $connected += $h }
+    }
+  } finally { $ErrorActionPreference = $strict; Pop-Location }
+}
+
 Step "7/7 Claude Code"
 $claudeOk = Have claude
-if ($claudeOk) { "present" } else {
+$claudeWanted = -not $For.Count -or $For -contains "claude-code"
+if ($claudeOk) { "present" } elseif (-not $claudeWanted) { "not installed: -For names other harnesses" } else {
   # Fetched here, not through its own installer: that one downloads 345 MB without a line on the
   # screen and ends with `exit`. Same source, same checksum test, same `install` at the end.
   try {
@@ -247,9 +306,15 @@ if ($problems.Count -eq 0) {
 "  memory folder     $Dir"
 "  desktop app       $desktopState"
 "  scheduled tasks   $(if ($tasksOk) { 'created' } else { 'NOT created' })"
-"  Claude Code       $(if ($claudeOk) { 'installed' } else { 'NOT installed' })"
+"  Claude Code       $(if ($claudeOk) { 'installed' } elseif ($claudeWanted) { 'NOT installed' } else { 'not asked for' })"
+if ($For.Count) { "  other harnesses   $(if ($connected.Count) { "connected: $($connected -join ', ')" } else { 'none connected' })" }
 
-@"
+if (-not $claudeWanted) {
+  if ($connected.Count) {
+    "`nOpen $Dir in $($connected -join ', ') and say hello: the agent starts with brain_session."
+    "Restart it if it was open, and say yes when it asks to trust the folder or the brain server."
+  }
+} else { @"
 
 Done. Still yours to do, once:
   claude            # sign in to Claude Code
@@ -257,3 +322,4 @@ Done. Still yours to do, once:
 
 Then, in a NEW terminal so PATH is fresh: cd "$Dir"; claude
 "@
+}

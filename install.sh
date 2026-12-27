@@ -1,17 +1,19 @@
 #!/bin/bash
 # brain-core one-line installer (macOS and Linux; Windows uses install.ps1).
 #
-#   curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent NAME [--user Alex] [--dir ~/Agents/NAME] [--vectors] [--profile DIR] [--desktop] [--ref v0.4.0]
+#   curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent NAME [--user Alex] [--dir ~/Agents/NAME] [--vectors] [--profile DIR] [--desktop] [--for codex,cursor] [--ref v0.4.0]
 #
 # A plain install searches by words and by the search keys saved with each memory: about a minute.
 # --vectors adds local search by meaning (large: torch and a 1.3 GB embedding model).
+# --for connects the agent to other harnesses (names: npx add-mcp list-agents), and leaves Claude
+# Code uninstalled unless claude-code is one of them.
 # --lite, the default, still runs. --hindsight, --provider, --api-key-env and --dashboard were
 # removed in 0.23.0: a line that has them still runs, and they are ignored.
 # Idempotent: re-running skips what is already in place. Every step prints what it did.
 # It never asks for secrets. Three things stay yours: `claude` login, `gh auth login`, SSH keys.
 set -euo pipefail
 
-AGENT=""; USER_NAME="the user"; DIR=""; PROFILE=""; DESKTOP=0; REF=""; VECTORS=0
+AGENT=""; USER_NAME="the user"; DIR=""; PROFILE=""; DESKTOP=0; REF=""; VECTORS=0; FOR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --agent) AGENT="$2"; shift 2;;
@@ -19,16 +21,17 @@ while [ $# -gt 0 ]; do
     --dir) DIR="$2"; shift 2;;
     --profile) PROFILE="$2"; shift 2;;
     --desktop) DESKTOP=1; shift;;
+    --for) FOR="${2// /}"; shift 2;;
     --lite) shift;;  # the default: brain init gets --lite either way
     --hindsight|--dashboard) echo "$1 was removed in 0.23.0 and is ignored" >&2; shift;;
     --vectors) VECTORS=1; shift;;
     --provider|--api-key-env) echo "$1 was removed in 0.23.0 and is ignored" >&2; shift; [ $# -eq 0 ] || shift;;
     --ref) REF="$2"; shift 2;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0;;
     *) echo "unknown option: $1" >&2; exit 2;;
   esac
 done
-[ -n "$AGENT" ] || { echo "usage: install.sh --agent NAME [--user Alex] [--dir PATH] [--vectors] [--profile DIR] [--desktop] [--ref TAG]" >&2; exit 2; }
+[ -n "$AGENT" ] || { echo "usage: install.sh --agent NAME [--user Alex] [--dir PATH] [--vectors] [--profile DIR] [--desktop] [--for codex,cursor] [--ref TAG]" >&2; exit 2; }
 DIR="${DIR:-$HOME/Agents/$AGENT}"
 OS="$(uname -s)"
 case "$OS" in Darwin|Linux) ;; *) echo "install.sh supports macOS and Linux (got $OS). Windows: install.ps1, see the README" >&2; exit 1;; esac
@@ -36,6 +39,8 @@ case "$AGENT" in *[!A-Za-z0-9_-]*|"") echo "--agent must be letters, digits, '-'
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
+CLAUDE=1  # --for without claude-code: another harness runs this agent, so Claude Code is not installed
+case ",$FOR," in ,,|*,claude-code,*) ;; *) CLAUDE=0;; esac
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 
 if [ "$OS" = "Darwin" ]; then
@@ -50,7 +55,7 @@ if [ "$OS" = "Darwin" ]; then
 
   step "3/8 uv, gh, gitleaks, node, Claude Code"
   for pkg in uv gh gitleaks node; do have "$pkg" && echo "$pkg present" || brew install "$pkg"; done
-  if have claude; then echo "claude present ($(claude --version 2>/dev/null | head -1))"; else brew install --cask claude-code || npm install -g @anthropic-ai/claude-code; fi
+  if have claude; then echo "claude present ($(claude --version 2>/dev/null | head -1))"; elif [ "$CLAUDE" = 0 ]; then echo "Claude Code not installed (--for $FOR)"; else brew install --cask claude-code || npm install -g @anthropic-ai/claude-code; fi
 else
   step "1/8 git, curl"
   for pkg in git curl; do have "$pkg" || { echo "$pkg is required: install it with your package manager, then re-run" >&2; exit 1; }; done; echo "present"
@@ -59,8 +64,8 @@ else
   if have uv; then echo "present"; else curl -LsSf https://astral.sh/uv/install.sh | sh; fi
 
   step "3/8 node, Claude Code (gh and gitleaks optional on Linux)"
-  if have node; then echo "node present"; else echo "node not found: install Node 18+ (https://nodejs.org or your package manager) for Claude Code"; fi
-  if have claude; then echo "claude present"; elif have npm; then npm install -g @anthropic-ai/claude-code; else echo "skipping Claude Code (no npm)"; fi
+  if have node; then echo "node present"; else echo "node not found: install Node 18+ (https://nodejs.org or your package manager) for Claude Code and --for"; fi
+  if have claude; then echo "claude present"; elif [ "$CLAUDE" = 0 ]; then echo "Claude Code not installed (--for $FOR)"; elif have npm; then npm install -g @anthropic-ai/claude-code; else echo "skipping Claude Code (no npm)"; fi
 fi
 
 # local vectors are the [vectors] extra; a --ref reinstall (--force) keeps it when the install has it
@@ -138,6 +143,50 @@ if [ "$DESKTOP" = 1 ]; then
   step "+ Claude desktop app (--desktop)"
   if [ "$OS" = "Linux" ]; then echo "skipped: the Claude desktop app has no Linux build"
   else brain desktop "$DIR" || echo "not connected; try: brain desktop \"$DIR\" --config /path/to/claude_desktop_config.json"; fi
+fi
+
+if [ -n "$FOR" ]; then
+  step "+ Other harnesses (--for $FOR)"
+  RAW="https://raw.githubusercontent.com/xy-claude/brain-core/main/src/brain_core/templates/agent/AGENTS.md"
+  BRAIN="$(command -v brain)"
+  cd "$DIR"  # add-mcp writes a project's config into the working folder
+  DIR="$PWD"
+  # AGENTS.md is what these harnesses read in place of CLAUDE.md. brain-core up to 0.23.10 has none
+  if [ -f AGENTS.md ]; then
+    grep -q brain_session AGENTS.md || echo "AGENTS.md is yours and says nothing about the memory. Add these lines to it: $RAW"
+  elif text="$(curl -fsSL "$RAW")"; then
+    text=${text//\$name/"$AGENT"}; text=${text//\$user/"$USER_NAME"}
+    printf '%s\n' "$text" > AGENTS.md; echo "wrote AGENTS.md"
+  else echo "AGENTS.md was not written (no answer from GitHub). Without it the agent does not use its memory by itself: run this line again"; fi
+  FAILED=""; OK=""
+  for h in ${FOR//,/ }; do
+    case "$h" in
+      claude-code|qwen|qwen-code) echo "$h: connected through .mcp.json"; OK="$OK $h"; continue;;
+      claude-desktop) if brain desktop "$DIR"; then OK="$OK $h"; else FAILED="$FAILED $h"; fi; continue;;
+      gemini|gemini-cli) [ -f GEMINI.md ] || echo '@./AGENTS.md' > GEMINI.md;;  # it reads no AGENTS.md
+    esac
+    # these have one config for the whole user: an entry already there may serve another agent
+    # or every project, and add-mcp would replace it without a word
+    SCOPE=""
+    case "$h" in antigravity|cline|cline-vscode|cline-cli|fx|goose|hermes|hermes-agent|openclaw|windsurf|codeium|cascade) SCOPE="-g";; esac
+    # pinned: a version of add-mcp that was read and tried. </dev/null: this script is bash's stdin
+    # shellcheck disable=SC2086
+    HELD="$(npx -y add-mcp@2.8.0 list $SCOPE -a "$h" </dev/null 2>/dev/null | sed $'s/\x1b\\[[0-9;]*m//g' | sed -n 's/^ *- brain (\(.*\))$/\1/p')" || true
+    # shellcheck disable=SC2086
+    # `brain serve .` in a file of this folder is brain init's own .mcp.json, which some of them read
+    if [ "$HELD" = "$BRAIN serve $DIR" ] || [ "$SCOPE$HELD" = "brain serve ." ]; then echo "$h: already connected"; OK="$OK $h"
+    elif [ -n "$HELD" ]; then echo "$h: left alone, it already has a brain server: $HELD"
+    elif out="$(npx -y add-mcp@2.8.0 "$BRAIN" --args serve --args "$DIR" -n brain -y $SCOPE -a "$h" </dev/null 2>&1)"; then
+      echo "$h: connected"; OK="$OK $h"
+    else printf '%s\n' "$out" | tail -12; FAILED="$FAILED $h"; fi
+  done
+  [ -z "$FAILED" ] || echo "NOT connected:$FAILED (needs Node 18+; the names are in: npx add-mcp list-agents)"
+fi
+
+if [ "$CLAUDE" = 0 ]; then
+  [ -n "$OK" ] || { printf '\nThe agent is ready, but no harness was connected: see the lines above.\n'; exit 1; }
+  printf '\nDone. Open %s in:%s. Say hello: the agent starts with brain_session.\nRestart it if it was open, and say yes when it asks to trust the folder or the brain server.\n' "$DIR" "$OK"
+  exit 0
 fi
 
 cat <<EOF
