@@ -6,7 +6,7 @@ How brain-core works, the first session, what is in the agent folder, and how me
 
 ## What it does for you
 
-brain-core gives your Claude Code agent a memory it owns. What you tell it is kept as Markdown files on your computer, one memory per project, and found again by its words, and by its meaning when search by meaning is installed. It plugs into Claude Code through MCP (the standard way to give Claude Code new tools) with five tools: a session start and end, remember, recall, distill a source, and a health check.
+brain-core gives your Claude Code agent a memory it owns. What you tell it is kept as Markdown files on your computer, one memory per project, and found again by its words, and by its meaning when search by meaning is installed. It plugs into Claude Code through MCP (the standard way to give Claude Code new tools) with five tools: a session start and end, remember, recall, distill a source, and a health check. Other coding agents can use the same memory: [Works with](../README.md#works-with).
 
 - **Remembers across sessions.** Each session starts with a short brief: recent decisions, facts that changed, corrections you gave.
 - **Finds things by words, and by meaning when you add it** (`--vectors` at install). Every answer names the file and date it came from, and a weak match is reported as weak instead of passed off as an answer.
@@ -106,6 +106,7 @@ Say "thanks, we're done" and it runs `brain_session('end')`. Tomorrow at 06:07 `
 │   └── settings.json         wires the hooks: brief at start, capture at stop and before
 │                             compaction, recall of past sessions when a command fails
 ├── .mcp.json                 brain serve .
+├── AGENTS.md                 the memory protocol for other harnesses; the installer adds it with --for
 └── brain/                    the memory, in one folder you can open
     ├── brain.yaml            stores, session files, cron schedule
     ├── memory-graph.html     the memory constellation: brain graph view, refreshed at session end

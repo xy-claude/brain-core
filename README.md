@@ -46,6 +46,8 @@ claude
 
 The first session starts with an empty memory. Tell the agent about your work: the project, the decisions already made, how you like to work. It saves what matters and brings it back in the next session.
 
+Not using Claude Code? The same install connects to Codex, Cursor, Antigravity and others: [Works with](#works-with).
+
 **Updating.** When a new version is out, brain-core says so at the start of a session and in `brain doctor`. `brain update` shows the command that updates your install the way it was made, and `brain update --apply` runs it. A `brain` older than 0.21.0 has no `brain update`: this line moves it to 0.21.0, and `brain update` takes over from there. Match `[vectors]` and the Python version to yours (`uv tool list --show-extras --show-python` shows them):
 
 ```
@@ -53,6 +55,63 @@ uv tool install 'brain-core-mcp[vectors]==0.21.0' --python 3.12 --upgrade-packag
 ```
 
 Every flag, Linux and Windows details, the desktop app and common problems: [Install details](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md).
+
+## Works with
+
+brain-core does the most in Claude Code. Its memory also works in the coding agents below. Name yours after `--for`, several with commas:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent Atlas --user Alex --for codex,cursor
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/xy-claude/brain-core/main/install.ps1))) -Agent Atlas -User Alex -For codex,cursor
+```
+
+This needs Node 18 or newer. Then open the agent's folder (`~/Agents/Atlas`) in that app, say yes when it asks to trust the folder or the `brain` server, and say hello. An agent you already have is kept: run the line with its name, and with `--dir` (`-Dir`) when its folder is not `~/Agents/NAME`. Claude Code is installed only when `claude-code` is in the list.
+
+| Harness | Name after `--for` | Checked |
+|---|---|---|
+| Claude Code, in the terminal and in the desktop app's Code tab | `claude-code`, or no `--for` | the main one |
+| Claude desktop app, chat | `claude-desktop`, or `--desktop` | supported directly |
+| Codex | `codex` | saved and recalled a memory |
+| Antigravity ¹ | `antigravity` | saved a memory |
+| Gemini CLI | `gemini-cli` | started brain-core |
+| OpenCode | `opencode` | started brain-core |
+| Kilo Code | `kilo-code` | started brain-core |
+| Factory Droid | `factory-droid` | started brain-core |
+| Goose ¹ | `goose` | started brain-core |
+| OpenClaw ¹ | `openclaw` | started brain-core |
+| Kimi Code | `kimi-code` | started brain-core |
+| Mastra Code | `mastracode` | started brain-core |
+| Pi | `pi` | started brain-core |
+| Cline CLI ¹ | `cline-cli` | started brain-core |
+| Qwen Code | `qwen-code` | started brain-core |
+| Crush | [by hand](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md#any-other-harness) | started brain-core |
+| Cursor | `cursor` | set up, not run yet |
+| VS Code with GitHub Copilot | `vscode` | set up, not run yet |
+| GitHub Copilot CLI | `github-copilot-cli` | set up, not run yet |
+| Windsurf ¹ | `windsurf` | set up, not run yet |
+| Cline for VS Code ¹ | `cline` | set up, not run yet |
+| Zed | `zed` | set up, not run yet |
+| Kiro CLI | `kiro-cli` | set up, not run yet |
+| Junie | `junie` | set up, not run yet |
+| Amp | `amp` | set up, not run yet |
+| Devin | `devin` | set up, not run yet |
+| Grok Build | `grok-build` | set up, not run yet |
+| Hermes Agent ¹ | `hermes` | set up, not run yet |
+| fx ¹ | `fx` | set up, not run yet |
+
+¹ One setting for your whole user account, so one brain-core agent at a time. The others hold one agent per folder.
+
+- **Started brain-core:** the real program read the setting and started the memory server. There was no full conversation, because that needs an account.
+- **Set up, not run yet:** the installer writes the setting in that harness's own format, and the harness itself has not been tried. [Tell us](https://github.com/xy-claude/brain-core/issues) if it works for you, or if it doesn't.
+
+Checked in December 2026 with brain-core 0.23.10 on macOS and Linux. On Windows the same settings are written, and no harness other than Claude's has been run there yet.
+
+Another program that can start a local MCP server works too: [any other harness](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md#any-other-harness). An app that runs Claude Code or Codex for you uses that harness's connection.
+
+**What is different outside Claude Code.** The five tools and the memory are the same, but there are no hooks. Nothing is put into the conversation at the start, saved at the end, or looked up when a command fails, unless the agent calls a tool. `AGENTS.md` in the agent's folder tells it when to. Past conversations are searchable for Claude Code only. [More about other harnesses](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md#other-harnesses)
 
 ## How brain-core works
 
@@ -103,7 +162,7 @@ A relation between two things becomes a claim, and each line that states it is e
 
 ## More
 
-- [Install details](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md): every step and flag, Linux, Windows, the desktop app, updating, moving, common problems
+- [Install details](https://github.com/xy-claude/brain-core/blob/main/docs/INSTALL.md): every step and flag, Linux, Windows, the desktop app, other harnesses, updating, moving, common problems
 - [Guide](https://github.com/xy-claude/brain-core/blob/main/docs/GUIDE.md): how it works, the first session, the agent folder, the five tools, how memory is organised, mental models, traits, the memory page
 - [Does it work?](https://github.com/xy-claude/brain-core/blob/main/docs/EVALS.md): recall measured against labelled answers, with the misses
 - [Architecture](https://github.com/xy-claude/brain-core/blob/main/docs/ARCHITECTURE.md), [comparison with other memory tools](https://github.com/xy-claude/brain-core/blob/main/docs/COMPARISON.md), [threat model](https://github.com/xy-claude/brain-core/blob/main/docs/THREAT_MODEL.md)

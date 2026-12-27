@@ -15,7 +15,7 @@ Honest table, as of 12 November 2026 (brain-core 0.5.1), from each project's own
 | Source capture (URLs, PDFs, repos) | `brain_distill` into an immutable `raw/` folder | no | no | no |
 | Scaffolds the agent (rules, skills, hooks) | `brain init`, 32 files | no (plugin only) | no | no |
 | Vector search | optional: local vectors (`--vectors`, Qwen3-Embedding-0.6B), a second search beside the keywords | Chroma | Qdrant | none |
-| Works for agents other than Claude Code | yes, Python library + MCP | Claude Code plugin | any MCP client | Claude Code |
+| Works for agents other than Claude Code | yes: `--for codex,cursor` and [others](../README.md#works-with), any local MCP client, and a Python library. The hooks are Claude Code only | Claude Code plugin | any MCP client | Claude Code |
 | Published eval | a regression set in CI, and 143 questions on a real vault, labelled by a model, with the misses reported (README) | no | no | no |
 | First install | one line; about a minute, more with `--vectors` (torch and a 1.3 GB model) | `/plugin install` inside Claude Code | `make up` with Docker | none |
 | License | MIT | MIT | Apache-2.0 | n/a |

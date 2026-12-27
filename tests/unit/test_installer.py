@@ -233,6 +233,11 @@ def test_both_installers_know_the_same_harnesses_and_add_mcp() -> None:
     assert len(set(re.findall(r"add-mcp@([\d.]+)", sh + ps1))) == 1
     rules = AGENTS_MD.relative_to(ROOT).as_posix()  # fetched from main by this path
     assert rules in sh and rules in ps1
+    # the README marks with ¹ the harnesses that hold one agent for the whole user account
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    marked = set(re.findall(r"^\| .+ ¹ \| `([a-z-]+)` \|", readme, re.M))
+    aliases = {"cline-vscode", "hermes-agent", "codeium", "cascade"}
+    assert marked == set(sh_user[1].split("|")) - aliases
 
 
 def test_no_installer_upgrades_without_the_cache() -> None:

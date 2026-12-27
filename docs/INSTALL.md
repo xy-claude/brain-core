@@ -8,6 +8,7 @@ Both lines install the same things, in about a minute: the `brain` command, the 
 |---|---|---|
 | Local search by meaning (large: torch and a 1.3 GB model) | add `--vectors` | not yet |
 | Claude Code only, not the desktop app | remove `--desktop` | remove `-Desktop` |
+| [Another harness](#other-harnesses): Codex, Cursor, Antigravity and more | add `--for codex,cursor` | add `-For codex,cursor` |
 
 ## Before you start
 
@@ -15,7 +16,8 @@ Both lines install the same things, in about a minute: the `brain` command, the 
 |---|---|---|
 | macOS, Linux, or Windows 10 1809+ | the installer sets up the daily and weekly jobs (Windows: scheduled tasks) | `uname`, or `winver` |
 | a minute; more disk and time with `--vectors` | local vectors bring torch and a 1.3 GB model | |
-| Claude Code | the agent runs inside it; the installer adds it if missing | `claude --version` |
+| Claude Code | the agent runs inside it; the installer adds it if missing, unless `--for` names other harnesses only | `claude --version` |
+| Node 18+, for `--for` | it runs `add-mcp`, which writes each harness's setting. On macOS the installer adds Node | `node --version` |
 
 Pick two names before you run the command: the agent's name (`--agent`), which becomes its folder and identity, and your own (`--user`), which is how the agent addresses you. Both can be changed later by editing `CLAUDE.md`.
 
@@ -61,6 +63,7 @@ What it does, in order. Re-running skips what is already there, so after a failu
 | 7 | installs `brain daily` and `brain weekly` as launchd agents | |
 | 8 | runs `brain doctor` on the new agent | `brain doctor ~/Agents/Atlas` repeats it any time |
 | + | with `--desktop`: connects the agent to the Claude desktop app | see [Claude desktop app](#claude-desktop-app) |
+| + | with `--for`: connects the agent to other harnesses | see [Other harnesses](#other-harnesses) |
 
 ## After the installer
 
@@ -79,6 +82,7 @@ claude                                  # sign in to Claude Code once
 | `--profile DIR` | a folder copied over the generic rules last, for your own doctrine |
 | `--lite` | the plain install, now the default; kept so older lines still run |
 | `--desktop` | connect the agent to the Claude desktop app (macOS; skipped on Linux, which has no build of the app) |
+| `--for codex,cursor` | connect the agent to [other harnesses](#other-harnesses); Claude Code is then installed only when `claude-code` is in the list |
 | `--hindsight`, `--provider`, `--api-key-env`, `--dashboard` | removed in 0.23.0 with Hindsight support: still accepted so older lines run, and ignored with a one-line note |
 | `--ref v0.9.0` | pin a git tag instead of the PyPI release |
 
@@ -96,7 +100,7 @@ The same one line; `--desktop` is skipped, because the desktop app has no Linux 
 
 ## Windows
 
-One line in PowerShell (Windows PowerShell 5.1 or PowerShell 7), with the same flags as on macOS in PowerShell spelling: `-Desktop` for `--desktop`. It works under the default `Restricted` execution policy; nothing has to be changed first.
+One line in PowerShell (Windows PowerShell 5.1 or PowerShell 7), with the same flags as on macOS in PowerShell spelling: `-Desktop` for `--desktop`, `-For codex,cursor` for `--for codex,cursor`. It works under the default `Restricted` execution policy; nothing has to be changed first.
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xy-claude/brain-core/main/install.ps1))) -Agent Atlas -User Alex -Desktop
@@ -113,7 +117,8 @@ Every step says what it is doing while it does it: downloads count their megabyt
 | 5 | search by words and search keys | nothing to install: local vectors do not run on Windows yet |
 | + | with `-Desktop`: adds brain-core to the Claude desktop app's settings | all three places the app may read, including Microsoft Store builds |
 | 6 | registers `brain daily` and `brain weekly` in Task Scheduler | tasks `brain-core.atlas.daily` and `.weekly`; they also start on battery |
-| 7 | downloads and installs Claude Code | about 330 MB, checksum checked |
+| + | with `-For`: connects the agent to [other harnesses](#other-harnesses) | needs Node 18+: `winget install OpenJS.NodeJS.LTS` |
+| 7 | downloads and installs Claude Code | about 330 MB, checksum checked. Skipped when `-For` names other harnesses only |
 | end | with `-Desktop`: checks that the Claude app has loaded brain-core | if the app was open during the install, the script says how to quit it from the icon near the clock, watches for the restart, and reports what the app did |
 
 The last lines are the verdict, one of two:
@@ -147,6 +152,99 @@ It adds one `brain` server to the app's `claude_desktop_config.json`, keeps ever
 | The rules in `CLAUDE.md` and `.claude/rules/` | loaded every session | not loaded; put what you need in a project's instructions |
 
 The desktop app has a memory of its own, kept on Anthropic's servers. The two do not conflict, but a fact can end up in both. For one source of truth, work in a desktop project with "Use account memory" turned off and tell it in the project instructions to use `brain_recall` and `brain_remember`.
+
+## Other harnesses
+
+`--for` (Windows: `-For`) connects the agent to coding agents other than Claude Code. The [README](../README.md#works-with) says which were run and which were only set up. You can run the install line with it at any time: an agent that exists is kept. Add `--dir` when its folder is not `~/Agents/NAME`, or you get a second, empty agent.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent Atlas --user Alex --for codex,cursor
+```
+
+What it does:
+
+1. Writes `AGENTS.md` in the agent's folder: about 390 tokens of rules that tell the harness to open and close a session, recall before it answers, and save as it goes. An `AGENTS.md` of your own is left as it is, and the installer says where to find the lines to add. Claude Code reads `CLAUDE.md` and leaves `AGENTS.md` alone.
+2. Adds one MCP server, `brain`, to each harness's setting with [`add-mcp`](https://github.com/neon-solutions/add-mcp) (Neon, Apache-2.0), at a fixed version. A `brain` server that is already there is never replaced: the installer says "left alone" and what it points to.
+3. Says which harnesses are connected and which are not.
+
+Then open the agent's folder in the harness. The rules are there, and so is the setting, except where the table gives a path that starts with `~`.
+
+| Harness | Name | Setting | It may ask you to |
+|---|---|---|---|
+| Codex | `codex` | `.codex/config.toml` | trust the folder, and approve a brain tool |
+| Cursor | `cursor` | `.cursor/mcp.json` | turn `brain` on in its MCP settings |
+| VS Code with GitHub Copilot | `vscode` | `.vscode/mcp.json` | trust and start the server |
+| GitHub Copilot CLI | `github-copilot-cli` | `.mcp.json`, already there | trust the folder |
+| Qwen Code | `qwen-code` | `.mcp.json`, already there | run `qwen mcp approve brain` |
+| Gemini CLI | `gemini-cli` | `.gemini/settings.json`, and a `GEMINI.md` that loads `AGENTS.md` | trust the folder |
+| OpenCode | `opencode` | `opencode.jsonc` | |
+| Kilo Code | `kilo-code` | `kilo.json` | |
+| Factory Droid | `factory-droid` | `.factory/mcp.json` | |
+| Kimi Code | `kimi-code` | `.kimi-code/mcp.json` | trust the folder |
+| Mastra Code | `mastracode` | `.mastracode/mcp.json` | |
+| Pi | `pi` | `.pi/mcp.json` | trust the project |
+| Zed | `zed` | `.zed/settings.json` | trust the project |
+| Kiro CLI | `kiro-cli` | `.kiro/settings/mcp.json` | |
+| Junie | `junie` | `.junie/mcp/mcp.json` | |
+| Amp | `amp` | `.amp/settings.json` | add the folder to `amp.mcpTrustedWorkspaces` in `~/.config/amp/settings.json` |
+| Devin | `devin` | `.devin/mcp_config.json` | |
+| Grok Build | `grok-build` | `.grok/config.toml` | |
+| Antigravity: app, IDE and CLI | `antigravity` | `~/.gemini/config/mcp_config.json` | |
+| Windsurf | `windsurf` | `~/.codeium/windsurf/mcp_config.json` | |
+| Goose | `goose` | `~/.config/goose/config.yaml` | |
+| OpenClaw | `openclaw` | `~/.openclaw/openclaw.json` | |
+| Cline for VS Code | `cline` | the extension's own settings, for your whole user account | |
+| Cline CLI | `cline-cli` | `~/.cline/data/settings/cline_mcp_settings.json` | trust the folder |
+| Hermes Agent | `hermes` | `~/.hermes/config.yaml` | run `/reload-mcp` in an open session |
+| fx | `fx` | `~/.fx/mcp.json` | run `/mcp reload` in an open session |
+
+A setting that starts with `~` (and the Cline extension's) is one for your whole user account. That app has the same `brain` in every folder, so it holds one agent at a time. To give it to another agent, remove the entry, then run the install line for the new agent:
+
+```bash
+npx add-mcp remove brain -g -a antigravity
+```
+
+| | Claude Code | Other harnesses |
+|---|---|---|
+| The five tools, on the same vault and database | yes | yes |
+| Brief at the start, capture at the end, past fixes when a command fails (hooks) | yes | no: only what the agent does through the tools |
+| Past conversations searchable (`scope='transcript'`) | yes | no |
+| Rules | `CLAUDE.md` and `.claude/rules/`, loaded every session | `AGENTS.md`, which points to the rule files. If your harness does not read it, start with "call brain_session start" and finish with "close the session" |
+| Skills, and the hook that blocks dangerous commands | yes | no |
+| Daily and weekly jobs | yes | yes, they belong to the agent |
+
+Several harnesses can use the same agent and share its memory.
+
+### Any other harness
+
+A program that can start a local (stdio) MCP server can use the agent. Most take this form, with your own paths in it (`which brain` prints the first one, `where.exe brain` on Windows):
+
+```json
+{
+  "mcpServers": {
+    "brain": {
+      "command": "/Users/alex/.local/bin/brain",
+      "args": ["serve", "/Users/alex/Agents/Atlas"]
+    }
+  }
+}
+```
+
+Crush takes `mcp` and a type, in `crush.json` in the agent's folder:
+
+```json
+{
+  "mcp": {
+    "brain": {
+      "type": "stdio",
+      "command": "/Users/alex/.local/bin/brain",
+      "args": ["serve", "/Users/alex/Agents/Atlas"]
+    }
+  }
+}
+```
+
+Add the rules too: save [AGENTS.md](../src/brain_core/templates/agent/AGENTS.md) in the agent's folder and put the agent's name and yours in place of `$name` and `$user`. An app that only takes a server's web address cannot use brain-core, which runs on your computer and has none.
 
 ## Manual, any platform
 
@@ -222,6 +320,7 @@ It prints the agent name, the config path, one line per store, the knowledge lin
 |---|---|---|
 | `brain: command not found` | the `uv tool` bin folder is not on your PATH | `uv tool update-shell`, then open a new terminal |
 | `ERROR: no brain.yaml at ...` | wrong path | pass the agent folder, or the `brain.yaml` inside it |
+| Another harness shows no `brain` tools | the folder or the server is not trusted yet, or another folder is open | open the agent's folder, say yes to the trust question, restart the harness |
 | Claude Code shows no `brain` tools | it was started outside the agent folder | `cd ~/Agents/Atlas && claude`, then `/mcp` to confirm |
 
 ## Requirements
