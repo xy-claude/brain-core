@@ -19,6 +19,6 @@ The result I did not expect: a small embedding model did not earn its place. I b
 
 Since 0.6 it also writes mental models: short briefings (priorities, working style, decisions) built from the agent's own records, where every claim cites a file and line and a claim that cites nothing is dropped.
 
-What it is not: not hosted, not multi-user. The eval is one vault and one set of model-written questions, not a public benchmark. Mental models call the Anthropic API with your own key by default. The Windows installer is the newest path, and vector search does not run there yet.
+What it is not: not hosted, not multi-user. The 143 questions are one vault and one set of model-written questions, not a public benchmark. On a public set, LongMemEval-S, I ran the search half myself: brain-core is behind agentmemory's best run and gbrain, and docs/EVALS.md has the table. Mental models call the Anthropic API with your own key by default. The Windows installer is the newest path, and vector search does not run there yet.
 
 MIT. I built it as the brain for my own assistant and use it every day. Happy to answer anything about the design, especially "five tools, not forty" and when local vectors are worth their memory.

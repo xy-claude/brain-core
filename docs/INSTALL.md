@@ -29,7 +29,7 @@ Pick two names before you run the command: the agent's name (`--agent`), which b
 curl -fsSL https://raw.githubusercontent.com/xy-claude/brain-core/main/install.sh | bash -s -- --agent Atlas --user Alex --desktop
 ```
 
-That line is vault plus SQLite full-text search, installed in about a minute. Everything in the five tools works, including search keys, which is how a question in other words finds a memory. The recall numbers in [Does it work?](EVALS.md) are measured this way. Mental models need nothing more: `brain models` writes them through your Claude Code login or an API key ([Mental models](GUIDE.md#mental-models)).
+That line is vault plus SQLite full-text search, installed in about a minute. Everything in the five tools works, including search keys, which is how a question in other words finds a memory. The keyword numbers in [Does it work?](EVALS.md) are measured this way; the ones with vectors, a model judge or raw transcripts are not. Mental models need nothing more: `brain models` writes them through your Claude Code login or an API key ([Mental models](GUIDE.md#mental-models)).
 
 For search by meaning, add `--vectors`: brain-core is installed with the `[vectors]` extra (torch), a new agent's `brain.yaml` gets a `vectors:` line, and the first index downloads a 1.3 GB embedding model. It runs on macOS and Linux for now, and indexing on a CPU alone is slow ([Does it work?](EVALS.md)). `--lite`, the old way to ask for the plain install, still runs.
 
@@ -133,7 +133,7 @@ The last lines are the verdict, one of two:
 
 or `== Install NOT complete: N step(s) did not work`, followed by each step that failed, why, and the command to run it again. Running the whole line again is always safe: what is in place is kept, and `brain` is upgraded, unless you pinned a version yourself (then `brain update`).
 
-The plain line is vault plus SQLite full-text search; the recall numbers in [Does it work?](EVALS.md) are measured this way. Local vectors do not run on Windows yet: `-Vectors` says so and changes nothing. `-Lite` still runs, and `-Hindsight`, `-Provider`, `-ApiKeyEnv` and `-Dashboard` are ignored with a one-line note (Hindsight support was removed in 0.23.0). Other options: `-Dir`, `-ProfileDir`, `-Ref`. Open a new terminal afterwards so `brain` is on PATH.
+The plain line is vault plus SQLite full-text search. The keyword numbers in [Does it work?](EVALS.md) are measured this way; the ones with vectors, a model judge or raw transcripts are not. Local vectors do not run on Windows yet: `-Vectors` says so and changes nothing. `-Lite` still runs, and `-Hindsight`, `-Provider`, `-ApiKeyEnv` and `-Dashboard` are ignored with a one-line note (Hindsight support was removed in 0.23.0). Other options: `-Dir`, `-ProfileDir`, `-Ref`. Open a new terminal afterwards so `brain` is on PATH.
 
 ## Claude desktop app
 

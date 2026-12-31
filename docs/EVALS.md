@@ -1,6 +1,6 @@
 # Does it work?
 
-Two evals, and they answer different questions.
+Three evals, and they answer different questions: a synthetic vault in CI, a real vault, and [LongMemEval-S](#longmemeval-s-a-public-set), a public set you can run yourself.
 
 **In CI, on a synthetic vault.** These prove the plumbing: nothing regresses, writes behave.
 
@@ -73,3 +73,162 @@ python tests/eval/run_recall.py --config ~/Agents/Atlas/brain.yaml              
 python tests/eval/run_gold.py --config ~/Agents/Atlas/brain.yaml --questions mine.yaml      # your own labelled questions
 python tests/eval/from_repairs.py --config ~/Agents/Atlas/brain.yaml >> mine.yaml          # questions from real misses the agent repaired
 ```
+
+## LongMemEval-S, a public set
+
+[LongMemEval](https://github.com/xiaowu0162/LongMemEval) (MIT) has 500 questions. Each comes with its own pile of about 48 chat sessions, and one to six of them hold the answer. For 470 questions the answer is there. For the other 30 it is not, and the right reply is to say so.
+
+What this measures, and what it does not:
+
+- **It is a search score, not an answer score.** It asks if the right sessions come back. No model answers the question and nothing grades an answer. Do not put it beside a score for right answers, such as the ones Mem0 and supermemory publish.
+- **It searches raw chats.** Each session was one markdown page. Nothing was saved through `brain_remember`, so it says nothing about how well an agent chooses what to keep, or about search keys, which these pages do not have.
+- **We ran it ourselves,** on 0.24.0, from 28 to 31 December 2026. The commands are below.
+
+The strict score comes first: every session that holds the answer is among the first five sessions.
+
+| brain-core 0.24.0 | What is on | All answer sessions in the top 5 (of 470) | 95% interval | At least one (of 470) |
+|---|---|---|---|---|
+| Keywords | the default | 397, 84.5% | 80.9 to 87.5 | 452 |
+| + local vectors | opt-in, a local embedding model, no LLM call | 430, 91.5% | 88.6 to 93.7 | 464 |
+| + a model judge | opt-in, vectors on, each recall calls `claude-haiku-5-5` | 446 to 447 in three runs, 94.9 to 95.1% | 92.5 to 96.7 | 469 in each |
+| Raw transcripts | the store that reads Claude Code chats, keywords | 362, 77.0% | 73.0 to 80.6 | 445 |
+| Word match, no index | no brain-core, the baseline | 339, 72.1% | 67.9 to 76.0 | 417 |
+
+Three questions have six answer sessions, so 467 is the most any row can reach. Vectors gained 33 questions over keywords and lost none. The judge gained 17, 17 and 16 more in its three runs, and lost none in any of them.
+
+By question type, all answer sessions in the top 5:
+
+| Question type | Keywords | + vectors | + judge, three runs |
+|---|---|---|---|
+| Needs several sessions | 87 / 121 | 104 / 121 | 114 to 115 / 121 |
+| About time | 99 / 127 | 106 / 127 | 111 to 112 / 127 |
+| A preference | 22 / 30 | 28 / 30 | 29 / 30 |
+| A fact that changed | 69 / 72 | 72 / 72 | 72 / 72 |
+| What the user said | 64 / 64 | 64 / 64 | 64 / 64 |
+| What the assistant said | 56 / 56 | 56 / 56 | 56 / 56 |
+
+"A fact that changed" asks only that both the old and the new session come back. It does not check that the new value comes first.
+
+**False "not in memory".** Recall can say that nothing it found answers the question. Here is how often it said so, wrongly and rightly:
+
+| | Wrongly, the answer was there (of 470) | Rightly, it was not (of 30) |
+|---|---|---|
+| Keywords (the default) | 143 | 18 |
+| + local vectors | 143 | 18 |
+| + a model judge, three runs | 28 to 34 | 22 to 24 |
+
+The first two rows are the same because the flag is read from the keyword search alone. It is a warning and the results still come with it: in 101 of the 143 with keywords, and 119 of the 143 with vectors, every answer session was in the top five anyway. With the judge it was 33 of 34, 27 of 28 and 31 of 33. (Raw transcripts are flagged every time, by design: recall does not count a chat line as written memory.)
+
+**The judge, run three times.** A model can answer differently each time, so one run is not enough. The tables above give the range where the runs differ.
+
+| Run | All answer sessions in the top 5 (of 470) | Wrongly "not in memory" (of 470) | Rightly "not in memory" (of 30) |
+|---|---|---|---|
+| 1 | 447 | 34 | 22 |
+| 2 | 447 | 28 | 24 |
+| 3 | 446 | 33 | 22 |
+
+### What a real reply holds
+
+The scores above rank a longer list than an agent reads. So on 31 December all 500 questions were asked again the way an agent asks: ten records, the normal token limit, no judge. The set marks the messages that hold the answer. Are they in the reply?
+
+| Of the 470 answerable | Keywords (the default), `concise` | Keywords, `detailed` | + vectors, `concise` | + vectors, `detailed` |
+|---|---|---|---|---|
+| Every answer session is in the reply | 403, 85.7% | 402, 85.5% | 430, 91.5% | 430, 91.5% |
+| Every marked message is in the reply | 331, 70.4% | 331, 70.4% | 374, 79.6% | 374, 79.6% |
+| Every marked message, uncut | 283, 60.2% | 331, 70.4% | 324, 68.9% | 374, 79.6% |
+| Average reply, in tokens (about) | 1,940 | 4,211 | 1,889 | 3,708 |
+
+`concise` is what recall returns unless the agent asks for `detailed`. The first row can be higher than the strict score because ten records can come from more than five sessions.
+
+The right session often comes back without the right message. With vectors, questions that need several sessions lose the most: every marked message came back for 70 of 121. Questions about what the assistant said lose to the cut: the message came back 56 of 56 times, but whole in only 12 with `concise`, which cuts a record at 600 characters, and in 56 with `detailed`. A cut message can still show the answer, so the uncut row is a floor. A message counts as found when its first 50 letters and digits are in a result from its own session. In 32 of the 470 questions, at least one answer session has no marked message, so there the message rows ask for less than the whole answer. Tokens are counted as characters divided by four, and each result names its file, so they shift a little with the length of your folder's path.
+
+### Beside other projects
+
+This is not one controlled test. Each project ran its own, with its own setup, and we ran none of theirs. The numbers are from their reports, read on 31 December 2026 at the commits linked. "Computed by us" means the project does not print the number, and we counted it from the rows it published.
+
+Strict, all answer sessions in the top 5, of the 470 answerable:
+
+| System | What is on | Score |
+|---|---|---|
+| agentmemory, build of 29 December 2026, not released ([scores][am-bge]) | keywords, local embeddings; no LLM call | 454, 96.6% |
+| gbrain 0.60.37.0, October 2026, with a reranker ([report][gb-oct]) | keywords, hosted embeddings, hosted reranker; no LLM call | 452, 96.2% (451 on its default settings) |
+| **brain-core 0.24.0, vectors and judge on** (opt-in) | keywords, local embeddings; one hosted LLM call per question | 446 to 447, 94.9 to 95.1% |
+| gbrain 0.60.806.0, December 2026 ([report][gb-dec]) | keywords, hosted embeddings, hosted reranker; no LLM call | 446, 94.9% |
+| gbrain 0.60.37.0, October 2026, no reranker ([same report][gb-oct]) | keywords, hosted embeddings; no LLM call | 437, 93.0% (434 on its default settings) |
+| **brain-core 0.24.0, vectors on** (opt-in) | keywords, local embeddings; no LLM call | 430, 91.5% |
+| MemPalace, hybrid v4 with reranking, April 2026 ([rows][mp-llm]) | keywords, local embeddings; one LLM call per question | 423, 90.0%, computed by us |
+| agentmemory, build of 28 December 2026, not released ([report][am-rr]) | keywords; no LLM call | 411, 87.4% |
+| agentmemory 0.9.37, scored 19 commits before its release ([report][am-dec]) | keywords; no LLM call | 409, 87.0% |
+| MemPalace, raw, April 2026 ([rows][mp-raw]) | local embeddings; no LLM call | 403, 85.7%, computed by us |
+| SQLite FTS5, run by agentmemory ([report][am-dec]) | keywords; no LLM call | 400, 85.1% |
+| **brain-core 0.24.0, the default** | keywords; no LLM call | 397, 84.5% |
+| agentmemory, an older run ([rows][am-hyb]) | keywords, local embeddings; no LLM call | 386, 82.1%, computed by us |
+| Word match, no index (our run; [agentmemory's][am-oct] gives the same) | words; no LLM call | 339, 72.1% |
+
+With vectors on, brain-core is behind agentmemory's best run and behind gbrain, with or without gbrain's reranker. On the default, it is behind agentmemory's keywords and level with plain SQLite. The judge closes most of the gap, but it pays for an LLM call on every question, and the two rows above it do not.
+
+A newer gbrain build, 0.60.885.0, was measured on 327 of the 470 and found [315][gb-new]. On those same 327 questions brain-core found 303 with vectors, and 312 to 313 with the judge.
+
+The setups differ. In the keyword rows, agentmemory and SQLite index whole sessions; brain-core indexes each message, walks its ranked records until it has five sessions, and uses the question's date. gbrain's 452 and 437 also fill five sessions. Its 446 counts the sessions in its first five results, which can be fewer than five. agentmemory's 454 comes from a ranking in its benchmark code: [its own guide][am-local] says of these adapters, "None changes the production search path." We found no score for a later agentmemory release than 0.9.37; the newest is 0.9.40.
+
+Some of these systems were tuned on this set. gbrain says it was, MemPalace fixed its hybrid v4 on three questions from it, and agentmemory says of its public test questions, this set among them, that they ["informed development"][am-ci]. No search setting in brain-core 0.24.0 was chosen on these questions: its search code last changed on 7 December, and we first ran this set on 28 December, after the release.
+
+Some projects print the softer "at least one" score over all 500 questions, the 30 unanswerable ones included. There, one session is enough for a question that needs three. brain-core gets 482 on the default (96.4%) and 494 with vectors (98.8%), MemPalace prints [96.6%][mp] for its raw mode (April 2026), and YourMemory prints [95.8%][ym] (with 84.8% strict, its own count over 500). A MemPalace maintainer [said in April it should no longer be a headline][mp-29].
+
+The embedding models differ too: Qwen3-Embedding-0.6B here; bge-small-en-v1.5 in agentmemory's best run and all-MiniLM-L6-v2 in its older one; OpenAI's text-embedding-3-large in the gbrain rows; all-MiniLM-L6-v2 for MemPalace; multi-qa-mpnet-base-dot-v1 for YourMemory. MemPalace and YourMemory index only what the user said.
+
+[am-dec]: https://github.com/rohitg00/agentmemory/blob/03e50c6491c61261e3bdcb089bf32d4ab21e5e09/docs/benchmarks/2026-12-15-retrieval.md
+[am-bge]: https://github.com/rohitg00/agentmemory/blob/03e50c6491c61261e3bdcb089bf32d4ab21e5e09/website/public/benchmark-grades.json
+[am-local]: https://github.com/rohitg00/agentmemory/blob/03e50c6491c61261e3bdcb089bf32d4ab21e5e09/docs/benchmarks/local-evaluation.md
+[am-ci]: https://github.com/rohitg00/agentmemory/blob/03e50c6491c61261e3bdcb089bf32d4ab21e5e09/docs/benchmarks/ci.md
+[am-oct]: https://github.com/rohitg00/agentmemory/blob/03e50c6491c61261e3bdcb089bf32d4ab21e5e09/docs/benchmarks/2026-10-28-retrieval-evaluation.md
+[am-rr]: https://github.com/rohitg00/agentmemory/blob/03e50c6491c61261e3bdcb089bf32d4ab21e5e09/website/public/retrieval-report.json
+[am-hyb]: https://github.com/rohitg00/agentmemory/blob/03e50c6491c61261e3bdcb089bf32d4ab21e5e09/benchmark/data/longmemeval_results_hybrid.json
+[gb-oct]: https://github.com/garrytan/gbrain-evals/blob/2a01bd9179c8716e859e9340ddbeba85763dec67/docs/benchmarks/2026-10-04-longmemeval-opaque-followups.md
+[gb-dec]: https://github.com/garrytan/gbrain-evals/blob/2a01bd9179c8716e859e9340ddbeba85763dec67/docs/benchmarks/2026-12-05-readme-refresh-v060806-longmemeval.md
+[gb-new]: https://github.com/garrytan/gbrain-evals/blob/2a01bd9179c8716e859e9340ddbeba85763dec67/docs/benchmarks/2026-12-24-newest-models-longmemeval.md
+[ym]: https://github.com/sachitrafa/YourMemory/blob/d061a8066bc6f60a986007d86092d8159abf35a6/BENCHMARKS.md
+[mp]: https://github.com/MemPalace/mempalace/blob/8815db887bd3c6a078cc9bcdffacecf5f898b408/benchmarks/BENCHMARKS.md
+[mp-raw]: https://github.com/MemPalace/mempalace/blob/8815db887bd3c6a078cc9bcdffacecf5f898b408/benchmarks/results_mempal_raw_session_20260414_1629.jsonl
+[mp-llm]: https://github.com/MemPalace/mempalace/blob/8815db887bd3c6a078cc9bcdffacecf5f898b408/benchmarks/results_mempal_hybrid_v4_llmrerank_session_20260414_1659.jsonl
+[mp-29]: https://github.com/MemPalace/mempalace/issues/29#issuecomment-4215697566
+
+### Run it yourself
+
+In a clone of this repo, on macOS or Linux. The last install line puts in the released 0.24.0, the version these rows are from; leave out `[vectors]` if you only want the first three arms.
+
+```bash
+curl -fL -o /tmp/longmemeval_s_cleaned.json https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_s_cleaned.json
+shasum -a 256 /tmp/longmemeval_s_cleaned.json   # on Linux: sha256sum /tmp/longmemeval_s_cleaned.json
+# it must print d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442
+uv venv --python 3.12
+uv pip install 'brain-core-mcp[vectors]==0.24.0'
+
+# keywords, and what a real reply holds: no model to download
+.venv/bin/python tests/eval/run_longmemeval.py --data /tmp/longmemeval_s_cleaned.json --work /tmp/lme --out /tmp/lme-rows.jsonl --arms grep,transcripts,pages --reply
+# vectors, and the same: downloads a 1.3 GB model, and is slow without a GPU
+.venv/bin/python tests/eval/run_longmemeval.py --data /tmp/longmemeval_s_cleaned.json --work /tmp/lme --out /tmp/lme-rows.jsonl --arms vectors --reply
+# the judge: 500 model calls through your Claude Code login
+.venv/bin/python tests/eval/run_longmemeval.py --data /tmp/longmemeval_s_cleaned.json --work /tmp/lme --out /tmp/lme-rows.jsonl --arms judge
+
+# compare your rows with the published ones; a judge can answer differently each time, so its rows need not match
+.venv/bin/python -m tests.eval.longmemeval_rows /tmp/lme-rows.jsonl --run 1 --check
+```
+
+`--sample 20` asks 20 questions spread over the types. A rerun with the same `--out` goes on where it stopped, and asks again any question whose vectors or judge failed. If the embedding worker stops, wait five minutes and run the same command again.
+
+The data is `longmemeval_s_cleaned.json` (277 MB, MIT) from [xiaowu0162/longmemeval-cleaned](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) at revision `98d7416c24c778c2fee6e6f3006e7a073259d48f`. It is not copied here. Every row of our runs is in [`longmemeval-0.24.0.csv`](../tests/eval/longmemeval-0.24.0.csv), and what each real reply held is in [`longmemeval-0.24.0-reply.csv`](../tests/eval/longmemeval-0.24.0-reply.csv): question ids and results, no text.
+
+How long all 500 took on an Apple M4 with 16 GB, without `--reply`:
+
+| Arm | Time |
+|---|---|
+| Word match | seconds |
+| Raw transcripts | about 3 minutes |
+| Keywords | about 4 minutes |
+| Vectors | about 5.3 hours, nearly all of it embedding 180,296 texts (9,731 more were already made; a fresh run makes about 190,000). They are kept in `--work` (1.5 GB) |
+| Judge, run 1 | about 34 minutes with the embeddings already made; the middle recall took 3.8 seconds |
+
+The `ms` column is not a speed test. The keyword times include building the index, and the arms ran on different days on a Mac that was short of memory.
+
+These 500 questions are now used up as a fair test for some fixes: the 600-character cut above, and the 700 characters of a record the judge reads, were both found on them. 0.24.0 is the baseline. A later score on the same questions, after a fix for either, is tuned to them and will say so.

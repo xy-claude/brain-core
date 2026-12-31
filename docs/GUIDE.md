@@ -22,7 +22,7 @@ brain-core gives your Claude Code agent a memory it owns. What you tell it is ke
 
 ## The problem
 
-Every session with a coding agent starts from zero. You explain the project again, the decision you made last week again, the thing it got wrong on Tuesday again. Memory add-ons exist, but they put your notes in someone's cloud, expose 30 tools the agent cannot choose between, and nobody shows you an eval.
+Every session with a coding agent starts from zero. You explain the project again, the decision you made last week again, the thing it got wrong on Tuesday again. Memory add-ons exist, but they put your notes in someone's cloud, or expose 30 tools the agent cannot choose between.
 
 brain-core is the opposite: local, five tools, markdown files you own, and an eval with labelled answers whose numbers are published in [Does it work?](EVALS.md).
 
@@ -32,7 +32,7 @@ brain-core is the opposite: local, five tools, markdown files you own, and an ev
 - **Five tools, not thirty.** One local MCP server the agent uses by itself.
 - **Files you can read.** Memory is markdown in a folder on your disk, indexed by SQLite, with optional local vectors for search by meaning.
 - **Nothing in someone's cloud.** Memory stays on your disk. What does go out: one version check a day to PyPI, the pages you ask it to distill, and the text that the features using a model send to Anthropic: derive, dream, mental models and the model judge. [What leaves the machine](THREAT_MODEL.md#what-leaves-the-machine) lists each one and how to turn it off.
-- **Search you can check.** Every result names its file and date, a weak match is reported as weak, and recall is scored against labelled answers (the labels were written by a model and have not yet been checked by a person). The numbers, including the ones that are not flattering, are in [Does it work?](EVALS.md)
+- **Search you can check.** Every result names its file and date, a weak match is reported as weak, and recall is scored against labelled answers (on our own vault the labels were written by a model and have not yet been checked by a person). The numbers, including the ones that are not flattering, are in [Does it work?](EVALS.md)
 
 It is for one person running one or more agents on their own computer. It is not a hosted service and not a team product.
 
@@ -153,7 +153,7 @@ Both. One Python package, three ways in:
 
 RAG means retrieval-augmented generation: find the relevant text first, then let the model answer from it. brain-core does that on every `brain_recall`. It finds the matching records in your files and hands them to the agent with their sources, and the agent answers from those.
 
-What it is not is vector RAG. There is no embedding model and no vector database. Retrieval runs on a keyword index (SQLite FTS5, ranked by bm25), and that is on purpose: it is built for an agent's own memory, and it is built to get better the longer the agent is used.
+What it is not, by default, is vector RAG. The plain install has no embedding model and no vector database. Retrieval runs on a keyword index (SQLite FTS5, ranked by bm25), and that is on purpose: it is built for an agent's own memory, and it is built to get better the longer the agent is used.
 
 **Why this shape fits an agent's brain.** Most RAG is built for a pile of documents nobody wrote for search: manuals, tickets, a wiki. An agent's memory is different. It is short records the agent writes on purpose, one fact, decision or correction at a time, so the work of making a record findable can be done once, at the moment it is saved, by the model that understands it.
 
@@ -183,7 +183,7 @@ Every miss that gets repaired is a miss that does not happen again, and the repa
 | Why a result came back | You can see it: these words matched | Hard to say: the numbers were close |
 | Large piles of text nobody wrote keys for | Weaker: it only knows the words on the page | Strong: the job it was built for |
 
-**Why brain-core does not ship a vector database today.** A first test, on 143 labelled questions from a real seven-month vault, did not show a gain worth its cost:
+**Why vectors are off by default.** A first test, on 143 labelled questions from a real seven-month vault, used an earlier setup and did not show a gain worth its cost. Today's optional vectors (`--vectors`) use a stronger model as a second search, and on [LongMemEval-S](EVALS.md#longmemeval-s-a-public-set) they found 33 more of the 470 and lost none. What the first test showed:
 
 - A small static embedding model blended into the ranking found 113 of 143 against 110 for keywords alone: seven questions fixed and four broken, a tie. That is one small model and one way of combining the two, not a verdict on vector search.
 - That blend returned a changed value ahead of its replacement. For a memory, serving the old value is the worst kind of error.
@@ -304,7 +304,6 @@ The page holds your memory text in plain form. It is written only beside brain.y
 
 ## Roadmap
 
-- a score on a public memory benchmark, next to the numbers above
 - a command that writes search keys for memories saved before 0.5
 - an `import` for existing notes folders
 
